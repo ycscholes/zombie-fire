@@ -6,26 +6,37 @@ the calibrated action registry. Page-specific commands are split into
 `zombie_tasks/{patrol,mechanical_shock,battle_pass,armed,mimic,home,legion,journey,base,shop,daily}.py`; shared named
 task IDs and suffix selection live in `zombie_tasks/resume.py`.
 
-The daily workflow has twelve phases; gated `mechanical.shock`, `pass.daily`,
-gated `armed.descent`, and gated `mimic.card_library` follow patrol in that
+The daily workflow has twelve phases; gated `mechanical.shock`, `armed.descent`,
+`mimic.card_library`, and `pass.daily` follow patrol in that
 order. Legacy `--from-step 2`
 through `8` still start at calendar through shop, so only a full run includes
 the inserted phases. Use the repository unittest command from the root for
 verification.
 
-`battle-pass-daily` requires current-run page observations for both buttons:
+首页左侧入口可用 `--armed-entry-position`、`--mechanical-shock-entry-position`、
+`--mimic-entry-position` 指定第 1 至 4 位，单命令和 `daily-rewards` 均支持。
+对应的 508×949 窗口内 y 坐标为 169、230、292、354；第 2、4 位为推算值，
+实机使用前应确认。App 命令页面保存各自上次选择，并用于对应日常阶段；
+直接使用 CLI 未指定时读取坐标配置中的位置。
+
+Standalone `battle-pass-daily` defaults all three reward states to `available` as fixed
+assumptions, not observations. Override them if the page differs:
 `--free-claim-state available|claimed` and
 `--work-plan-sign-state available|claimed`. Daily mode accepts
 `--pass-free-claim-state` and `--pass-work-plan-sign-state`. A missing gate
-skips only its corresponding click, safely marks the phase partial, and never
-defaults to `available`. The task claims only the green free one-click reward
+skips only its corresponding click and safely marks the phase partial. The task claims only the green free one-click reward
 and the current weekday's direct-free sign-in; it never targets paid offers or
 make-up sign-in. On Sunday it performs one left-edge drag before the sign-in;
-that path is visually inferred and still needs live validation.
+that path is visually inferred and still needs live validation. Before returning
+home, the task opens 牌海列阵, waits one second, and uses the shared reward
+cycle on its free one-click claim by default; use `--card-sea-claim-state claimed`
+to skip it. Daily mode requires `--pass-card-sea-claim-state available`; missing state skips that claim
+and marks the phase partial.
 
-`armed-descent` requires per-run Computer Use evidence passed as
-`--skip-animation-state checked|unchecked`, `--free-draw-state available|claimed`,
-and `--task-claims N`. In daily mode, use the `--armed-` prefixed flags. Without
+Standalone `armed-descent` defaults to `checked`, `available`, and 3 as fixed
+assumptions, not observations. Override them with `--skip-animation-state`,
+`--free-draw-state`, and `--task-claims` when the current page differs. In daily
+mode, use the `--armed-` prefixed flags to provide current observations. Without
 all gates the daily phase is skipped, later phases continue, and the run is
 reported as partial. The free ad is attempted at most once; task claims repeat
 only the current first claim row for the confirmed count.
@@ -38,14 +49,17 @@ only the current first claim row for the confirmed count.
 result partial. The red-dot page's one-click claim runs only when confirmed
 available, and always uses the free green button.
 
-`mechanical-shock` requires current-run evidence for all three gates:
+The standalone `mechanical-shock` command defaults to the fixed assumptions
+`checked`, `3`, and `available` for these three gates; pass explicit values to
+override them when the current page differs:
 `--mechanical-shock-skip-animation-state checked|unchecked`,
 `--mechanical-shock-task-claims N` (0 through 3), and
-`--mechanical-shock-mech-fight-claim-state available|claimed`. Daily mode uses
-the same flags. Missing gates skip the phase and make the daily result partial.
-Only an unchecked animation box is clicked; the task list claims only the
-confirmed number of current first rows, and the mech-fight one-click reward is
-claimed only when this run confirms it is available. The flow closes the task
+`--mechanical-shock-mech-fight-claim-state available|claimed`. These defaults
+are not observations of the current screen. `daily-rewards` still requires all
+three flags explicitly; missing gates skip the phase and make the daily result
+partial. Only an `unchecked` animation value clicks the box, the task list
+claims the supplied number of current first rows, and the mech-fight one-click
+reward is claimed only when its value is `available`. The flow closes the task
 list, opens the bottom-right mech-fight tab, and returns to game home with
 `back_bottom_left`.
 
@@ -72,7 +86,7 @@ Composite commands accept these local task IDs:
 
 The CLI help and resume plan show the required entry page for each selected ID.
 The daily IDs are `patrol.claim`, `patrol.quick_patrol`, `patrol.ad_patrol`,
-`mechanical.shock`, `pass.daily`, `armed.descent`, `mimic.card_library`, `calendar`, `welfare`,
+`mechanical.shock`, `armed.descent`, `mimic.card_library`, `pass.daily`, `calendar`, `welfare`,
 `mail`, `legion.daily_cut`, `legion.foreign_rewards`,
 `legion.shop_purchases`, `legion.journey_gifts`, `journey.resources`,
 `journey.purifier`, `base.cafeteria`, `base.global_rescue`,

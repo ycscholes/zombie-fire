@@ -1,9 +1,13 @@
 # zombie-fire-daily
 
 `scripts/zombie_click.py` is the only CLI entry point. Shared safety, window,
-scaling, timing, and click-backend code lives in `scripts/zombie_common.py`;
-coordinates live in `scripts/zombie_actions.py`; tab workflows live under
-`scripts/zombie_tasks/` (`patrol`, `battle_pass`, `armed`, `mimic`, `home`,
+scaling, shared input pacing, and click-backend code lives in
+`scripts/zombie_common.py`; the editable default coordinate map lives in
+`data/coordinates.json`, and task business waits live in
+`data/business_waits.json` and load through `scripts/zombie_waits.py`. The
+desktop App copies these files into its user data directory and each worker
+run loads the current copies. Tab workflows live under `scripts/zombie_tasks/`
+(`patrol`, `battle_pass`, `armed`, `mimic`, `home`,
 `legion`, `journey`, `base`, and twelve-phase `daily`). The entry point keeps
 compatibility re-exports.
 
