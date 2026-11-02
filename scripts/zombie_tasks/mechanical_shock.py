@@ -128,7 +128,7 @@ def command_mechanical_shock(args: argparse.Namespace) -> int:
 
         run_reward_claim_cycle(
             claim_point=points["mechanical_shock_mech_fight_claim"],
-            dismiss_point=points["reward_dismiss"],
+            dismiss_point=points["mechanical_shock_mech_fight_reward_dismiss"],
             bounds=bounds,
             backend_name=args.backend,
             claim_wait=MECHANICAL_SHOCK_WAITS["task_refresh"],

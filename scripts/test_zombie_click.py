@@ -745,7 +745,7 @@ class FocusEligibilityTests(unittest.TestCase):
         self.assertEqual(zombie_click.ACTIONS["legion_modal_close"].x, 425)
         self.assertEqual(zombie_click.ACTIONS["legion_modal_close"].y, 228)
 
-    def test_journey_resource_claim_opens_journey_then_claims_gold_and_wood_once(self) -> None:
+    def test_journey_resource_claim_opens_journey_then_claims_gold_once(self) -> None:
         args = zombie_click.build_parser().parse_args(["journey-resource-claim"])
         bounds = zombie_click.Bounds("WeChat", "com.tencent.xinWeChat", 2, 33, 508, 949)
         clicks: list[tuple[int, int]] = []
@@ -777,8 +777,6 @@ class FocusEligibilityTests(unittest.TestCase):
                 point("journey_tab"),
                 point("journey_gold_claim"),
                 point("reward_dismiss"),
-                point("journey_wood_claim"),
-                point("reward_dismiss"),
             ],
         )
 
@@ -798,9 +796,11 @@ class FocusEligibilityTests(unittest.TestCase):
             reward_click.call_args_list,
             [
                 (( *point("journey_gold_claim"), args.backend, bounds), {}),
-                (( *point("journey_wood_claim"), args.backend, bounds), {}),
             ],
         )
+
+    def test_journey_tab_has_a_two_and_a_half_second_business_wait(self) -> None:
+        self.assertEqual(zombie_click._journey.BUSINESS_WAITS["journey_tab"], 2.5)
 
     def test_journey_resource_targets_remain_at_the_visible_bubble_centers(self) -> None:
         self.assertEqual(zombie_click.ACTIONS["journey_gold_claim"].x, 229)

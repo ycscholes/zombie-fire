@@ -1077,12 +1077,16 @@ def run_reward_claim_cycle(
 ) -> str:
     """共享领奖原语：至多领取一次，等待刷新后关闭一次奖励弹窗。"""
     if claim_point is not None:
+        print("reward claim: clicking claim button", flush=True)
         (claim_click or perform_reward_click)(claim_point[0], claim_point[1], backend_name, bounds)
+        print("reward claim: claim click completed", flush=True)
         if claim_wait > 0:
             (sleep_fn or sleep_between)(claim_wait)
+    print("reward claim: clicking reward dismissal", flush=True)
     result = (dismiss_click or perform_dismiss_click)(
         dismiss_point[0], dismiss_point[1], backend_name, bounds
     )
+    print("reward claim: dismissal click completed", flush=True)
     if dismiss_wait > 0:
         (sleep_fn or sleep_between)(dismiss_wait)
     return result
@@ -1100,6 +1104,17 @@ def focus_game_window(bounds: Bounds) -> None:
 
 
 def focus_game_window_at_start(expected_bounds: Bounds | None = None) -> Bounds:
+    """窗口校验坐标不一致时重新查找并聚焦一次，仍失败则停止。"""
+    try:
+        return _focus_game_window_at_start_once(expected_bounds)
+    except ClickError as exc:
+        if "focused game window does not match selected target" not in str(exc):
+            raise
+        print("游戏窗口聚焦校验不一致，重试一次", flush=True)
+        return _focus_game_window_at_start_once(expected_bounds)
+
+
+def _focus_game_window_at_start_once(expected_bounds: Bounds | None = None) -> Bounds:
     """Raise and verify the game window before any action command runs."""
     expected_match = ""
     expected_match_end = ""

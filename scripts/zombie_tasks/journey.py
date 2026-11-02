@@ -41,10 +41,12 @@ def command_journey_resource_claim(args: argparse.Namespace) -> int:
     print(f"journey resource claim: collected gold resource via {backend}", flush=True)
     backend = perform_dismiss_click(*points["reward_dismiss"], args.backend, bounds)
     print(f"journey resource claim: dismissed gold reward popup via {backend}", flush=True)
-    backend = perform_reward_click(*points["journey_wood_claim"], args.backend, bounds)
-    print(f"journey resource claim: collected wood resource via {backend}", flush=True)
-    backend = perform_dismiss_click(*points["reward_dismiss"], args.backend, bounds)
-    print(f"journey resource claim: dismissed wood reward popup via {backend}")
+    # 暂停木材领取和对应弹窗关闭；恢复时一并取消下面代码块的注释。
+    # backend = perform_reward_click(*points["journey_wood_claim"], args.backend, bounds)
+    # print(f"journey resource claim: collected wood resource via {backend}", flush=True)
+    # 当前只领取金币，避免误关征途页面，暂停关闭木材奖励弹窗。
+    # backend = perform_dismiss_click(*points["reward_dismiss"], args.backend, bounds)
+    # print(f"journey resource claim: dismissed wood reward popup via {backend}")
     return 0
 
 
