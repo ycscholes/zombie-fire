@@ -5,9 +5,12 @@ import os
 import pathlib
 import subprocess
 import sys
+import tempfile
 import unittest
 from contextlib import redirect_stdout
 from unittest.mock import Mock, patch
+
+from scripts import zombie_actions
 
 
 SCRIPT = pathlib.Path(__file__).with_name("zombie_click.py")
@@ -17,6 +20,167 @@ assert SPEC.loader is not None
 zombie_click = importlib.util.module_from_spec(SPEC)
 sys.modules[SPEC.name] = zombie_click
 SPEC.loader.exec_module(zombie_click)
+
+
+class CoordinateConfigTests(unittest.TestCase):
+    def test_external_coordinates_override_only_named_actions(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            config_path = pathlib.Path(directory) / "coordinates.json"
+            config_path.write_text(
+                '{"schema_version":1,"actions":{"armed_descent_entry":{"x":79,"y":212}}}',
+                encoding="utf-8",
+            )
+
+            with patch.dict(os.environ, {"ZOMBIE_COORDINATES_FILE": str(config_path)}):
+                configured = zombie_actions.load_actions()
+
+        self.assertEqual(
+            (configured["armed_descent_entry"].x, configured["armed_descent_entry"].y),
+            (79, 212),
+        )
+        self.assertEqual(
+            (configured["mimic_card_library_entry"].x, configured["mimic_card_library_entry"].y),
+            (77, 292),
+        )
+
+    def test_left_entry_positions_keep_user_mapping_and_mark_inferred_mapping(self) -> None:
+        self.assertEqual(zombie_actions.ACTIONS["armed_descent_entry"].position, 1)
+        self.assertEqual(
+            (zombie_actions.ACTIONS["armed_descent_entry"].x, zombie_actions.ACTIONS["armed_descent_entry"].y),
+            (77, 169),
+        )
+        self.assertEqual(zombie_actions.ACTIONS["mimic_card_library_entry"].position, 4)
+        self.assertEqual(
+            (zombie_actions.ACTIONS["mimic_card_library_entry"].x, zombie_actions.ACTIONS["mimic_card_library_entry"].y),
+            (77, 292),
+        )
+        self.assertIn("推断", zombie_actions.ACTIONS["mimic_card_library_entry"].position_note)
+        self.assertFalse(zombie_actions.ACTIONS["mechanical_shock_entry"].enabled)
+        self.assertIsNone(zombie_actions.ACTIONS["mechanical_shock_entry"].position)
+
+    def test_disabled_mechanical_shock_action_cannot_be_selected_for_clicking(self) -> None:
+        with self.assertRaisesRegex(zombie_click.ClickError, "disabled"):
+            zombie_click.resolve_action("mechanical_shock_entry")
+
+    def test_mechanical_shock_skips_before_window_preparation_when_entry_is_disabled(self) -> None:
+        args = argparse.Namespace(
+            mechanical_shock_skip_animation_state="checked",
+            mechanical_shock_task_claims=0,
+            mechanical_shock_mech_fight_claim_state="claimed",
+            dry_run=False,
+            backend="cgclick",
+        )
+        with (
+            patch.object(
+                zombie_click._mechanical_shock,
+                "prepare_command_bounds",
+                side_effect=AssertionError("disabled entry should skip before window preparation"),
+            ) as prepare,
+            patch.object(zombie_click._mechanical_shock, "perform_click") as click,
+            patch.object(zombie_click._mechanical_shock, "report_desktop_task") as report,
+            redirect_stdout(io.StringIO()),
+        ):
+            self.assertEqual(zombie_click._mechanical_shock.command_mechanical_shock(args), 0)
+
+        prepare.assert_not_called()
+        click.assert_not_called()
+        self.assertIn("暂时跳过自动点击", args.task_skipped_reason)
+        self.assertEqual(
+            [call.args[2] for call in report.call_args_list],
+            ["started", "skipped"],
+        )
+
+
+class BattlePassDefaultsTests(unittest.TestCase):
+    def test_card_sea_follows_work_plan_and_precedes_return(self) -> None:
+        from scripts.zombie_tasks import battle_pass
+
+        args = argparse.Namespace(free_claim_state="claimed", work_plan_sign_state="available", card_sea_claim_state="available", dry_run=False, backend="auto")
+        bounds = zombie_click.Bounds("mock", "mock", 2, 33, 508, 949)
+        events = []
+        with patch.object(battle_pass, "prepare_command_bounds", return_value=bounds), \
+             patch.object(battle_pass, "perform_click", side_effect=lambda x, y, *_: events.append(("click", x, y))), \
+             patch.object(battle_pass, "perform_tab_click", side_effect=lambda x, y, *_: events.append(("tab", x, y))), \
+             patch.object(battle_pass, "scroll_to_bottom"), patch.object(battle_pass, "sleep_between"), \
+             patch.object(battle_pass, "run_reward_claim_cycle", side_effect=lambda **kw: events.append(("claim", kw["claim_point"], kw["dismiss_point"]))):
+            battle_pass.command_battle_pass_daily(args)
+
+        card_tab = events.index(("tab", 420, 942))
+        card_claim = events.index(("claim", (125, 856), (47, 843)))
+        self.assertEqual(events[1][0], "tab")
+        self.assertEqual(events[2][0], "claim")
+        self.assertLess(2, card_tab)
+        self.assertLess(card_tab, card_claim)
+        self.assertEqual(events[-1], ("click", 86, 947))
+
+    def test_card_sea_skips_unconfirmed_claim_without_dismissal(self) -> None:
+        from scripts.zombie_tasks import battle_pass
+
+        args = argparse.Namespace(free_claim_state="claimed", work_plan_sign_state="claimed", dry_run=False, backend="auto")
+        bounds = zombie_click.Bounds("mock", "mock", 2, 33, 508, 949)
+        with patch.object(battle_pass, "prepare_command_bounds", return_value=bounds), \
+             patch.object(battle_pass, "perform_click"), patch.object(battle_pass, "perform_tab_click"), \
+             patch.object(battle_pass, "sleep_between"), patch.object(battle_pass, "run_reward_claim_cycle") as claim:
+            battle_pass.command_battle_pass_daily(args)
+        claim.assert_not_called()
+        self.assertIn("--card-sea-claim-state", args.task_skipped_reason)
+
+    def test_card_sea_runs_after_claimed_pass_and_sign_in(self) -> None:
+        from scripts.zombie_tasks import battle_pass
+
+        args = argparse.Namespace(free_claim_state="claimed", work_plan_sign_state="claimed", card_sea_claim_state="available", dry_run=False, backend="auto")
+        bounds = zombie_click.Bounds("mock", "mock", 2, 33, 508, 949)
+        events = []
+        with patch.object(battle_pass, "prepare_command_bounds", return_value=bounds), \
+             patch.object(battle_pass, "perform_click", side_effect=lambda x, y, *_: events.append(("click", x, y))), \
+             patch.object(battle_pass, "perform_tab_click", side_effect=lambda x, y, *_: events.append(("tab", x, y))), \
+             patch.object(battle_pass, "sleep_between", side_effect=lambda seconds: events.append(("wait", seconds))), \
+             patch.object(battle_pass, "run_reward_claim_cycle", side_effect=lambda **kw: events.append(("claim", kw["claim_point"]))):
+            battle_pass.command_battle_pass_daily(args)
+
+        self.assertEqual(events, [
+            ("click", 432, 365), ("wait", battle_pass.PASS_WAITS["entry"]),
+            ("tab", 420, 942), ("wait", 1.0), ("claim", (125, 856)),
+            ("click", 86, 947),
+        ])
+
+    def test_standalone_defaults_and_overrides_leave_daily_gates_unset(self) -> None:
+        parser = zombie_click.build_parser()
+        args = parser.parse_args(["battle-pass-daily"])
+        self.assertEqual((args.free_claim_state, args.work_plan_sign_state), ("available", "available"))
+        self.assertEqual(args.card_sea_claim_state, "available")
+        self.assertEqual(parser.parse_args(["battle-pass-daily", "--card-sea-claim-state", "claimed"]).card_sea_claim_state, "claimed")
+        args = parser.parse_args(["battle-pass-daily", "--free-claim-state", "claimed", "--work-plan-sign-state", "claimed"])
+        self.assertEqual((args.free_claim_state, args.work_plan_sign_state), ("claimed", "claimed"))
+        daily = parser.parse_args(["daily-rewards"])
+        self.assertEqual((daily.pass_free_claim_state, daily.pass_work_plan_sign_state), (None, None))
+
+
+class MechanicalShockTests(unittest.TestCase):
+    def test_standalone_command_uses_documented_gate_defaults(self) -> None:
+        args = zombie_click.build_parser().parse_args(["mechanical-shock"])
+
+        self.assertEqual(args.mechanical_shock_skip_animation_state, "checked")
+        self.assertEqual(args.mechanical_shock_task_claims, 3)
+        self.assertEqual(args.mechanical_shock_mech_fight_claim_state, "available")
+
+    def test_standalone_defaults_can_be_overridden_and_daily_gates_stay_unset(self) -> None:
+        standalone = zombie_click.build_parser().parse_args(
+            [
+                "mechanical-shock",
+                "--mechanical-shock-skip-animation-state", "unchecked",
+                "--mechanical-shock-task-claims", "1",
+                "--mechanical-shock-mech-fight-claim-state", "claimed",
+            ]
+        )
+        daily = zombie_click.build_parser().parse_args(["daily-rewards"])
+
+        self.assertEqual(standalone.mechanical_shock_skip_animation_state, "unchecked")
+        self.assertEqual(standalone.mechanical_shock_task_claims, 1)
+        self.assertEqual(standalone.mechanical_shock_mech_fight_claim_state, "claimed")
+        self.assertIsNone(daily.mechanical_shock_skip_animation_state)
+        self.assertIsNone(daily.mechanical_shock_task_claims)
+        self.assertIsNone(daily.mechanical_shock_mech_fight_claim_state)
 
 
 class LegionJourneyGiftsTests(unittest.TestCase):
@@ -39,13 +203,14 @@ class LegionJourneyGiftsTests(unittest.TestCase):
 
 
 class ArmedDescentTests(unittest.TestCase):
-    def test_armed_descent_requires_all_current_run_gates_before_clicking(self) -> None:
-        args = zombie_click.build_parser().parse_args(
-            ["--mock-bounds", "2,33,508,949", "armed-descent"]
-        )
-        with patch.object(zombie_click._armed, "perform_click") as click:
-            self.assertEqual(zombie_click._armed.command_armed_descent(args), 0)
-        click.assert_not_called()
+    def test_standalone_defaults_and_overrides_leave_daily_gates_unset(self) -> None:
+        parser = zombie_click.build_parser()
+        args = parser.parse_args(["armed-descent"])
+        self.assertEqual((args.skip_animation_state, args.free_draw_state, args.task_claims), ("checked", "available", 3))
+        override = parser.parse_args(["armed-descent", "--skip-animation-state", "unchecked", "--free-draw-state", "claimed", "--task-claims", "0"])
+        self.assertEqual((override.skip_animation_state, override.free_draw_state, override.task_claims), ("unchecked", "claimed", 0))
+        daily = parser.parse_args(["daily-rewards"])
+        self.assertEqual((daily.armed_skip_animation_state, daily.armed_free_draw_state, daily.armed_task_claims), (None, None, None))
 
     def test_armed_descent_uses_only_the_confirmed_task_claim_count(self) -> None:
         args = zombie_click.build_parser().parse_args(
@@ -159,7 +324,7 @@ class ArmedDescentTests(unittest.TestCase):
                 item.stop()
         self.assertEqual(
             phases[:6],
-            ["patrol", "mechanical_shock", "battle_pass", "armed_descent", "mimic_card_library", "calendar"],
+            ["patrol", "mechanical_shock", "armed_descent", "mimic_card_library", "battle_pass", "calendar"],
         )
 
 
@@ -183,8 +348,8 @@ class BaseTrainingHallTests(unittest.TestCase):
         args = zombie_click.build_parser().parse_args(["base-training-hall"])
         self.assertEqual(args.battle_times, 5)
 
-    def test_core_trial_has_a_half_second_business_wait(self) -> None:
-        self.assertEqual(zombie_click._base.BUSINESS_WAITS["core_trial"], 0.5)
+    def test_core_trial_has_a_one_and_a_half_second_business_wait(self) -> None:
+        self.assertEqual(zombie_click._base.BUSINESS_WAITS["core_trial"], 1.5)
 
     def test_battle_challenge_has_a_one_second_business_wait(self) -> None:
         self.assertEqual(zombie_click._base.BUSINESS_WAITS["battle_challenge"], 1.0)
@@ -1513,8 +1678,8 @@ class FocusEligibilityTests(unittest.TestCase):
         self.assertEqual(
             phases,
             [
-                ("patrol", bounds), ("mechanical_shock", bounds), ("battle_pass", bounds), ("armed_descent", bounds),
-                ("mimic_card_library", bounds), ("calendar", bounds), ("welfare", bounds),
+                ("patrol", bounds), ("mechanical_shock", bounds), ("armed_descent", bounds),
+                ("mimic_card_library", bounds), ("battle_pass", bounds), ("calendar", bounds), ("welfare", bounds),
                 ("mail", bounds), ("legion", bounds), ("journey", bounds),
                 ("base", bounds), ("shop", bounds),
             ],

@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   buildDailyPhaseArgs,
+  clearCardSeaConfirmation,
   groupCommandsByCategory,
   groupTasksByPhase,
   groupTasksByRoute,
@@ -11,6 +12,28 @@ import {
   shouldExpandPermissionNotice,
   shouldRenderPermissionNotice,
 } from "../src/task-view-model.js";
+
+test("saved entry position is reused by daily phase", () => {
+  const command = { id: "armed-descent", args: [{ name: "armed_entry_position", flag: "--armed-entry-position", shared_key: "armed.entry_position", default: 1 }] };
+  const config = setCommandArgumentValue({ command_args: {} }, command, "armed_entry_position", "4");
+  const restored = JSON.parse(JSON.stringify(config));
+  assert.equal(getCommandArgumentValue(restored, command, command.args[0]), "4");
+  assert.deepEqual(buildDailyPhaseArgs([{ phase: "armed_descent" }], [command], restored), { armed_descent: ["--armed-entry-position", "4"] });
+});
+
+test("card sea confirmation is cleared without changing other saved settings", () => {
+  const config = { command_args: { $shared: { "battle_pass.card_sea_claim_state": "available", "battle_pass.free_claim_state": "claimed" } } };
+  clearCardSeaConfirmation(config);
+  assert.deepEqual(config.command_args.$shared, { "battle_pass.free_claim_state": "claimed" });
+});
+
+test("daily pass only forwards an explicitly selected card sea state", () => {
+  const command = { id: "battle-pass-daily", args: [{ name: "card_sea_claim_state", flag: "--card-sea-claim-state", shared_key: "battle_pass.card_sea_claim_state", default: "available" }] };
+  const tasks = [{ phase: "battle_pass" }];
+  assert.deepEqual(buildDailyPhaseArgs(tasks, [command], { command_args: {} }), { battle_pass: [] });
+  const config = setCommandArgumentValue({ command_args: {} }, command, "card_sea_claim_state", "claimed");
+  assert.deepEqual(buildDailyPhaseArgs(tasks, [command], config), { battle_pass: ["--card-sea-claim-state", "claimed"] });
+});
 
 test("consecutive tasks sharing a phase id render as one Chinese-labeled group", () => {
   const tasks = [

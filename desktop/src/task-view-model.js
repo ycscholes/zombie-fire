@@ -1,9 +1,9 @@
 export const PHASE_NAMES = {
   patrol: "巡逻收益",
   mechanical_shock: "机械震荡",
-  battle_pass: "通行证",
   armed_descent: "武装降临",
   mimic_card_library: "拟态牌库",
+  battle_pass: "通行证",
   calendar: "日历礼包",
   welfare: "福利奖励",
   mail: "邮件奖励",
@@ -120,6 +120,10 @@ function argumentValue(config, command, arg) {
   return savedValue;
 }
 
+export function clearCardSeaConfirmation(config) {
+  delete config.command_args?.$shared?.["battle_pass.card_sea_claim_state"];
+}
+
 export function getCommandArgumentValue(config, command, arg) {
   return argumentValue(config, command, arg);
 }
@@ -157,7 +161,12 @@ export function buildDailyPhaseArgs(dailyTasks, commands, config) {
   const phases = [...new Set(dailyTasks.map((task) => task.phase))];
   return Object.fromEntries(phases.map((phase) => {
     const command = commandById.get(DAILY_PHASE_COMMANDS[phase]);
-    return [phase, command ? commandArgumentTokens(command, config, new Set(["from_task"])) : []];
+    const excluded = new Set(["from_task"]);
+    // 每日组合仅传递本次明确选择的牌海状态，独立命令的默认值不作为页面观察。
+    if (phase === "battle_pass" && !Object.hasOwn(config.command_args?.$shared ?? {}, "battle_pass.card_sea_claim_state")) {
+      excluded.add("card_sea_claim_state");
+    }
+    return [phase, command ? commandArgumentTokens(command, config, excluded) : []];
   }));
 }
 

@@ -20,19 +20,25 @@ from scripts.zombie_tasks import legion as legion_tasks
 
 
 class DesktopWorkerTests(unittest.TestCase):
+    def _run_with_mechanical_entry_enabled(self, request: dict[str, object], emit) -> str:
+        test_entry = desktop_worker.cli.Action(77, 169, "test-only enabled entry")
+        with mock.patch.dict(desktop_worker.cli.ACTIONS, {"mechanical_shock_entry": test_entry}):
+            return desktop_worker.run_request(request, emit)
+
     def test_catalog_exposes_the_daily_task_ids_and_typed_command_arguments(self) -> None:
         catalog = desktop_worker.build_catalog()
 
-        self.assertEqual(len(catalog["daily_tasks"]), 26)
+        self.assertEqual(len(catalog["daily_tasks"]), 27)
         self.assertEqual(catalog["daily_tasks"][0]["id"], "patrol.claim")
         self.assertEqual(catalog["daily_tasks"][3]["id"], "mechanical.shock")
-        self.assertEqual(catalog["daily_tasks"][4]["id"], "pass.daily")
-        self.assertEqual(catalog["daily_tasks"][5]["id"], "armed.descent")
-        self.assertEqual(catalog["daily_tasks"][6]["id"], "mimic.card_library")
+        self.assertEqual(catalog["daily_tasks"][4]["id"], "armed.descent")
+        self.assertEqual(catalog["daily_tasks"][5]["id"], "mimic.card_library")
+        self.assertEqual(catalog["daily_tasks"][6]["id"], "pass.daily")
         pass_command = next(item for item in catalog["commands"] if item["id"] == "battle-pass-daily")
+        self.assertEqual(next(arg for arg in pass_command["args"] if arg["name"] == "card_sea_claim_state")["default"], "available")
         self.assertEqual(
             {arg["name"]: tuple(arg["choices"] or ()) for arg in pass_command["args"]},
-            {"free_claim_state": ("available", "claimed"), "work_plan_sign_state": ("available", "claimed"), "backend": ("auto", "cgclick", "quartz", "cliclick", "system-events")},
+            {"free_claim_state": ("available", "claimed"), "work_plan_sign_state": ("available", "claimed"), "card_sea_claim_state": ("available", "claimed"), "backend": ("auto", "cgclick", "quartz", "cliclick", "system-events")},
         )
         command = next(item for item in catalog["commands"] if item["id"] == "patrol-full-from-home")
         fit = next(item for item in command["args"] if item["name"] == "fit")
@@ -70,13 +76,15 @@ class DesktopWorkerTests(unittest.TestCase):
                     shared_fields.setdefault(argument["shared_key"], []).append(argument)
                 choices = set(argument.get("choices") or ())
                 if {"available", "claimed"} <= choices:
-                    self.assertEqual(argument["default"], "available")
+                    self.assertEqual(argument["default"], None if argument["name"] == "pass_card_sea_claim_state" else "available")
                 if {"checked", "unchecked"} <= choices:
                     self.assertEqual(argument["default"], "checked")
                 if argument["name"].endswith("task_claims"):
                     self.assertEqual(argument["default"], 3)
-        for fields in shared_fields.values():
+        for shared_key, fields in shared_fields.items():
             for key in ("default", "choices", "required"):
+                if shared_key == "battle_pass.card_sea_claim_state" and key == "default":
+                    continue
                 self.assertTrue(all(field.get(key) == fields[0].get(key) for field in fields))
         self.assertEqual(commands["armed-descent"]["free_draw_state"]["default"], "available")
         self.assertEqual(commands["armed-descent"]["skip_animation_state"]["default"], "checked")
@@ -92,9 +100,43 @@ class DesktopWorkerTests(unittest.TestCase):
         self.assertLess(command_order.index("base-training-hall-global-rescue"), command_order.index("base-training-hall-global-expedition"))
         self.assertLess(command_order.index("base-training-hall-global-expedition"), command_order.index("base-training-hall-deep-abyss"))
 
+    def test_daily_battle_pass_keeps_standalone_cli_defaults_unset(self) -> None:
+        phase = desktop_worker.build_daily_plan(["pass.daily"])[0]
+        bounds = desktop_worker.common.Bounds("mock", "mock", 2, 33, 508, 949)
+        args = desktop_worker._phase_args(phase, bounds, backend="auto", dry_run=True,
+                                          explicit_from_task=None, has_previous_task=False,
+                                          task_event=lambda _task_id, _status: None)
+        self.assertEqual((args.free_claim_state, args.work_plan_sign_state), (None, None))
+
+    def test_daily_armed_descent_keeps_standalone_cli_defaults_unset(self) -> None:
+        phase = desktop_worker.build_daily_plan(["armed.descent"])[0]
+        bounds = desktop_worker.common.Bounds("mock", "mock", 2, 33, 508, 949)
+        args = desktop_worker._phase_args(phase, bounds, backend="auto", dry_run=True,
+                                          explicit_from_task=None, has_previous_task=False,
+                                          task_event=lambda _task_id, _status: None)
+        self.assertEqual((args.skip_animation_state, args.free_draw_state, args.task_claims), (None, None, None))
+
+    def test_daily_mechanical_shock_keeps_standalone_cli_defaults_unset(self) -> None:
+        phase = desktop_worker.build_daily_plan(["mechanical.shock"])[0]
+        bounds = desktop_worker.common.Bounds("mock", "mock", 2, 33, 508, 949)
+
+        args = desktop_worker._phase_args(
+            phase,
+            bounds,
+            backend="auto",
+            dry_run=True,
+            explicit_from_task=None,
+            has_previous_task=False,
+            task_event=lambda _task_id, _status: None,
+        )
+
+        self.assertIsNone(args.mechanical_shock_skip_animation_state)
+        self.assertIsNone(args.mechanical_shock_task_claims)
+        self.assertIsNone(args.mechanical_shock_mech_fight_claim_state)
+
     def test_daily_run_uses_saved_single_command_values_in_the_actual_handler(self) -> None:
         events: list[dict[str, object]] = []
-        status = desktop_worker.run_request(
+        status = self._run_with_mechanical_entry_enabled(
             {
                 "mode": "daily",
                 "task_ids": ["mechanical.shock"],
@@ -116,7 +158,7 @@ class DesktopWorkerTests(unittest.TestCase):
 
     def test_full_daily_command_uses_the_same_phase_arguments_as_daily_mode(self) -> None:
         events: list[dict[str, object]] = []
-        status = desktop_worker.run_request(
+        status = self._run_with_mechanical_entry_enabled(
             {
                 "mode": "command",
                 "command": "daily-rewards",
@@ -125,6 +167,7 @@ class DesktopWorkerTests(unittest.TestCase):
                     "--from-task=mechanical.shock", "--mechanical-shock-task-claims", "0",
                     "--mechanical-shock-skip-animation-state", "checked", "--mechanical-shock-mech-fight-claim-state", "claimed",
                     "--pass-free-claim-state", "available", "--pass-work-plan-sign-state", "available",
+                    "--pass-card-sea-claim-state", "available",
                     "--armed-skip-animation-state", "checked", "--armed-free-draw-state", "available", "--armed-task-claims", "0",
                     "--mimic-skip-animation-state", "checked", "--mimic-free-draw-state", "available", "--mimic-task-claims", "0", "--mimic-one-click-claim-state", "available",
                 ],
@@ -496,11 +539,13 @@ class DesktopWorkerTests(unittest.TestCase):
         self.assertEqual(tuple(finishes), desktop_worker.DAILY_TASK_IDS)
         armed_finished = next(event for event in events if event.get("task_id") == "armed.descent" and event["type"] == "task_finished")
         self.assertEqual(armed_finished["status"], "skipped")
+        mechanical_finished = next(event for event in events if event.get("task_id") == "mechanical.shock" and event["type"] == "task_finished")
+        self.assertEqual(mechanical_finished["status"], "skipped")
         self.assertEqual(events[-1], {"type": "run_finished", "status": "partial"})
 
     def test_daily_passes_confirmed_reward_gates_in_route_order(self) -> None:
         events: list[dict[str, object]] = []
-        status = desktop_worker.run_request(
+        status = self._run_with_mechanical_entry_enabled(
             {
                 "mode": "daily",
                 "args": [
@@ -508,6 +553,7 @@ class DesktopWorkerTests(unittest.TestCase):
                     "--mechanical-shock-task-claims", "0",
                     "--mechanical-shock-mech-fight-claim-state", "claimed",
                     "--pass-free-claim-state", "claimed", "--pass-work-plan-sign-state", "claimed",
+                    "--pass-card-sea-claim-state", "claimed",
                     "--armed-skip-animation-state", "checked", "--armed-free-draw-state", "claimed", "--armed-task-claims", "0",
                     "--mimic-skip-animation-state", "checked", "--mimic-free-draw-state", "claimed", "--mimic-task-claims", "0",
                     "--mimic-one-click-claim-state", "claimed",
@@ -520,7 +566,7 @@ class DesktopWorkerTests(unittest.TestCase):
         started = [event["task_id"] for event in events if event["type"] == "task_started"]
         self.assertLess(started.index("patrol.claim"), started.index("mechanical.shock"))
         self.assertLess(started.index("mechanical.shock"), started.index("pass.daily"))
-        self.assertLess(started.index("pass.daily"), started.index("armed.descent"))
+        self.assertLess(started.index("mimic.card_library"), started.index("pass.daily"))
         self.assertLess(started.index("patrol.claim"), started.index("armed.descent"))
         self.assertLess(started.index("armed.descent"), started.index("calendar"))
         self.assertLess(started.index("armed.descent"), started.index("mimic.card_library"))
@@ -530,18 +576,18 @@ class DesktopWorkerTests(unittest.TestCase):
         armed_finished = next(event for event in events if event.get("task_id") == "armed.descent" and event["type"] == "task_finished")
         self.assertEqual(armed_finished["status"], "completed")
 
-    def test_standalone_armed_command_without_gates_is_skipped(self) -> None:
+    def test_standalone_armed_command_uses_defaults(self) -> None:
         events: list[dict[str, object]] = []
         status = desktop_worker.run_request(
             {"mode": "command", "command": "armed-descent", "dry_run": True},
             events.append,
         )
-        self.assertEqual(status, "partial")
+        self.assertEqual(status, "dry_run_completed")
         self.assertEqual(
             next(event for event in events if event["type"] == "task_finished")["status"],
-            "skipped",
+            "completed",
         )
-        self.assertEqual(events[-1], {"type": "run_finished", "status": "partial"})
+        self.assertEqual(events[-1], {"type": "run_finished", "status": "dry_run_completed"})
 
     def test_cli_run_emits_parseable_jsonl_dry_run_events(self) -> None:
         worker = Path(desktop_worker.__file__)

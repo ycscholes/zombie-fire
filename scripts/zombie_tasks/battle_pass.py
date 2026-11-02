@@ -33,6 +33,8 @@ def command_battle_pass_daily(args: argparse.Namespace) -> int:
         missing.append("--free-claim-state")
     if sign_state is None:
         missing.append("--work-plan-sign-state")
+    if card_state is None:
+        missing.append("--card-sea-claim-state")
     args.task_skipped_reason = (
         "requires current-run page confirmation for " + ", ".join(missing)
         if missing else None
@@ -42,38 +44,23 @@ def command_battle_pass_daily(args: argparse.Namespace) -> int:
     local_now = datetime.now().astimezone()
     weekday = local_now.weekday()
     weekday_name = WEEKDAY_NAMES[weekday]
-    sign_action = "work_plan_sign" if weekday >= 5 else f"work_plan_sign_day{weekday + 1}"
+    # 周六保留原坐标；周日使用滚动后单独校准的签到坐标。
+    sign_action = "work_plan_sign" if weekday == 5 else f"work_plan_sign_day{weekday + 1}"
     needs_free_claim = free_state == "available"
     needs_work_plan_sign = sign_state == "available"
-
-    if not needs_free_claim and not needs_work_plan_sign:
-        if missing:
-            print(
-                f"battle-pass skipped: current-run confirmation missing for {', '.join(missing)}; "
-                f"date={local_now.date().isoformat()} {weekday_name}",
-                flush=True,
-            )
-            report_desktop_task(args, task_id, "skipped")
-        else:
-            print(
-                f"battle-pass skipped: free claim and {weekday_name} sign-in are already claimed",
-                flush=True,
-            )
-            report_desktop_task(args, task_id, "completed")
-        return 0
 
     bounds = prepare_command_bounds(args)
     args.active_bounds = bounds
     names = (
         "pass_entry", "pass_free_claim", "work_plan_tab", sign_action,
-        "reward_dismiss", "back_bottom_left",
+        "card_sea_tab", "card_sea_claim", "card_sea_reward_dismiss", "reward_dismiss", "back_bottom_left",
     )
     points = scaled_points(bounds, *names)
     if args.dry_run:
         print(
             "battle-pass dry-run: "
             f"date={local_now.date().isoformat()} {weekday_name}, "
-            f"free_claim={free_state}, work_plan_sign={sign_state}, "
+            f"free_claim={free_state}, work_plan_sign={sign_state}, card_sea_claim={card_state}, "
             f"sunday_scroll={weekday == 6 and needs_work_plan_sign}, "
             f"waits={PASS_WAITS}, points={points}",
             flush=True,
@@ -130,7 +117,30 @@ def command_battle_pass_daily(args: argparse.Namespace) -> int:
     elif sign_state == "claimed":
         print(f"battle-pass: {weekday_name} sign-in already claimed; skipped", flush=True)
 
-    # 6. 返回首页，供每日主流程的下一阶段继续。
+    # 6. 作战计划后进入牌海列阵，等待页面加载并复用免费奖励领取流程。
+    print("battle-pass: opening card sea tab", flush=True)
+    perform_tab_click(*points["card_sea_tab"], args.backend, bounds)
+    set_phase_state(args, "battle_pass_card_sea_opened")
+    sleep_between(PASS_WAITS["card_sea_tab"])
+    if card_state == "available":
+        print("battle-pass: attempting confirmed card sea free reward claim", flush=True)
+        run_reward_claim_cycle(
+            claim_point=points["card_sea_claim"],
+            dismiss_point=points["card_sea_reward_dismiss"],
+            bounds=bounds,
+            backend_name=args.backend,
+            claim_wait=PASS_WAITS["claim_refresh"],
+            claim_click=perform_reward_click,
+            dismiss_click=perform_dismiss_click,
+            sleep_fn=sleep_between,
+        )
+        print("battle-pass: card sea claim and reward dismissal clicks attempted", flush=True)
+    elif card_state == "claimed":
+        print("battle-pass: card sea reward already claimed; skipped", flush=True)
+    else:
+        print("battle-pass: card sea reward state not confirmed; skipped", flush=True)
+
+    # 7. 返回首页，供每日主流程的下一阶段继续。
     perform_click(*points["back_bottom_left"], args.backend, bounds)
     print(
         f"battle-pass flow {'partial' if missing else 'complete'}: "

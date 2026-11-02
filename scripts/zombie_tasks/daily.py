@@ -53,6 +53,7 @@ def recover_phase(progress: PhaseProgress, args: argparse.Namespace) -> None:
         "mechanical_shock_home_return_in_progress": ("back_bottom_left",),
         "battle_pass_opened": ("back_bottom_left",),
         "battle_pass_work_plan_opened": ("back_bottom_left",),
+        "battle_pass_card_sea_opened": ("back_bottom_left",),
         "calendar_opened": ("calendar_close",),
         "welfare_opened": ("back_bottom_left",),
         "mail_menu_opened": ("mail_menu_dismiss",),
@@ -148,6 +149,7 @@ def command_daily_rewards(args: argparse.Namespace) -> int:
         **vars(args),
         "free_claim_state": getattr(args, "pass_free_claim_state", None),
         "work_plan_sign_state": getattr(args, "pass_work_plan_sign_state", None),
+        "card_sea_claim_state": getattr(args, "pass_card_sea_claim_state", None),
         "skip_animation_state": getattr(args, "armed_skip_animation_state", None),
         "free_draw_state": getattr(args, "armed_free_draw_state", None),
         "task_claims": getattr(args, "armed_task_claims", None),
@@ -186,13 +188,13 @@ def command_daily_rewards(args: argparse.Namespace) -> int:
     }
     phase_args = argparse.Namespace(**phase_values)
 
-    # 完整流程在巡逻后依次执行机械震荡、通行证、武装降临和拟态牌库；旧 from-step 仍从日历开始。
+    # 完整流程在巡逻后依次执行机械震荡、武装降临、拟态牌库和通行证；旧 from-step 仍从日历开始。
     phases: tuple[tuple[str, Callable[[argparse.Namespace], int]], ...] = (
         ("patrol", command_patrol_full_from_home),
         ("mechanical_shock", command_mechanical_shock),
-        ("battle_pass", command_battle_pass_daily),
         ("armed_descent", command_armed_descent),
         ("mimic_card_library", command_mimic_card_library),
+        ("battle_pass", command_battle_pass_daily),
         ("calendar", command_calendar_claim),
         ("welfare", command_welfare_claim),
         ("mail", command_mail_claim),

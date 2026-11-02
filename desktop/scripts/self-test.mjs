@@ -96,7 +96,7 @@ assert.ok(catalog.commands.some((command) => command.id === "battle-pass-daily")
 assert.equal(catalog.daily_tasks.length, 26);
 assert.deepEqual(
   catalog.daily_tasks.slice(0, 7).map((task) => task.id),
-  ["patrol.claim", "patrol.quick_patrol", "patrol.ad_patrol", "mechanical.shock", "pass.daily", "armed.descent", "mimic.card_library"],
+  ["patrol.claim", "patrol.quick_patrol", "patrol.ad_patrol", "mechanical.shock", "armed.descent", "mimic.card_library", "pass.daily"],
 );
 const groups = groupTasksByRoute(catalog.daily_tasks);
 assert.deepEqual(

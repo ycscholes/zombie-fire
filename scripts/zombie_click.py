@@ -179,7 +179,7 @@ def command_base_training_hall_element_trial(args): return _task_call(_base, "co
 def command_base_training_hall_shop(args): return _task_call(_base, "command_base_training_hall_shop", args)
 # 每日奖励总任务：依次执行十二个阶段，保留旧 from-step 映射并支持按任务继续。
 def command_daily_rewards(args): return _task_call(_daily, "command_daily_rewards", args)
-# 通行证：按本次确认领取绿色免费一键奖励和当天作战计划直免签到后返回首页。
+# 通行证：领取免费奖励和作战计划签到，再进入牌海列阵并返回首页。
 def command_battle_pass_daily(args): return _task_call(_battle_pass, "command_battle_pass_daily", args)
 # 武装降临：仅按本次确认的动画、免费广告和任务可领奖数 gate 执行七步。
 def command_armed_descent(args): return _task_call(_armed, "command_armed_descent", args)
@@ -781,6 +781,7 @@ def build_parser() -> argparse.ArgumentParser:
     daily_parser.add_argument("--mechanical-shock-mech-fight-claim-state", choices=("available", "claimed"), help="机甲械斗页一键领取状态的本次观察")
     daily_parser.add_argument("--pass-free-claim-state", choices=("available", "claimed"), help="通行证绿色一键领取状态的本次页面观察")
     daily_parser.add_argument("--pass-work-plan-sign-state", choices=("available", "claimed"), help="当天作战计划直免签到状态的本次页面观察")
+    daily_parser.add_argument("--pass-card-sea-claim-state", choices=("available", "claimed"), help="牌海列阵免费一键领取状态的本次页面观察")
     daily_parser.add_argument("--mimic-skip-animation-state", choices=("checked", "unchecked"), help="拟态牌库动画复选框的本次观察状态")
     daily_parser.add_argument("--mimic-free-draw-state", choices=("available", "claimed"), help="拟态牌库每日免费抽取的本次观察状态")
     daily_parser.add_argument("--mimic-task-claims", type=int, help="拟态牌库本次确认当前首行可领取的连续条数")

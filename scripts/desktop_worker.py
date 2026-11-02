@@ -29,7 +29,7 @@ from scripts.zombie_tasks.resume import (
 
 
 MOCK_BOUNDS = "2,33,508,949"
-DAILY_PHASE_ORDER = ("patrol", "mechanical_shock", "battle_pass", "armed_descent", "mimic_card_library", "calendar", "welfare", "mail", "legion", "journey", "base", "shop")
+DAILY_PHASE_ORDER = ("patrol", "mechanical_shock", "armed_descent", "mimic_card_library", "battle_pass", "calendar", "welfare", "mail", "legion", "journey", "base", "shop")
 DAILY_PHASE_COMMANDS = {
     "patrol": "patrol-full-from-home",
     "mechanical_shock": "mechanical-shock",
@@ -97,12 +97,13 @@ _SHARED_ARGUMENT_KEYS = {
         "mechanical_shock_task_claims": "mechanical_shock.task_claims",
         "mechanical_shock_mech_fight_claim_state": "mechanical_shock.mech_fight_claim_state",
         "pass_free_claim_state": "battle_pass.free_claim_state", "pass_work_plan_sign_state": "battle_pass.work_plan_sign_state",
+        "pass_card_sea_claim_state": "battle_pass.card_sea_claim_state",
         "mimic_skip_animation_state": "mimic.skip_animation_state", "mimic_free_draw_state": "mimic.free_draw_state",
         "mimic_task_claims": "mimic.task_claims", "mimic_one_click_claim_state": "mimic.one_click_claim_state",
     },
     "armed-descent": {"skip_animation_state": "armed.skip_animation_state", "free_draw_state": "armed.free_draw_state", "task_claims": "armed.task_claims"},
     "mechanical-shock": {"mechanical_shock_skip_animation_state": "mechanical_shock.skip_animation_state", "mechanical_shock_task_claims": "mechanical_shock.task_claims", "mechanical_shock_mech_fight_claim_state": "mechanical_shock.mech_fight_claim_state"},
-    "battle-pass-daily": {"free_claim_state": "battle_pass.free_claim_state", "work_plan_sign_state": "battle_pass.work_plan_sign_state"},
+    "battle-pass-daily": {"free_claim_state": "battle_pass.free_claim_state", "work_plan_sign_state": "battle_pass.work_plan_sign_state", "card_sea_claim_state": "battle_pass.card_sea_claim_state"},
     "mimic-card-library": {"mimic_skip_animation_state": "mimic.skip_animation_state", "mimic_free_draw_state": "mimic.free_draw_state", "mimic_task_claims": "mimic.task_claims", "mimic_one_click_claim_state": "mimic.one_click_claim_state"},
     "patrol-full-from-home": {"quick_times": "patrol.quick_times", "ad_times": "patrol.ad_times", "panel_wait": "patrol.panel_wait", "claim_wait": "patrol.claim_wait", "dismiss_wait": "patrol.dismiss_wait", "quick_reward_wait": "patrol.quick_reward_wait", "quick_between": "patrol.quick_between", "ad_wait": "patrol.ad_wait", "ad_close_wait": "patrol.ad_close_wait", "ad_reward_wait": "patrol.ad_reward_wait", "ad_between": "patrol.ad_between", "close_wait": "patrol.close_wait", "fit": "window.fit"},
     "patrol-quick-batch": {"times": "patrol.quick_times", "reward_wait": "patrol.quick_reward_wait", "between": "patrol.quick_between"},
@@ -387,7 +388,7 @@ def _command_argument_metadata(parser: argparse.ArgumentParser) -> list[dict[str
         if shared_key:
             field["shared_key"] = shared_key
         choices = set(action.choices or ())
-        if {"available", "claimed"} <= choices:
+        if {"available", "claimed"} <= choices and not action.dest.endswith("card_sea_claim_state"):
             field["default"] = "available"
         elif {"checked", "unchecked"} <= choices:
             field["default"] = "checked"
@@ -454,12 +455,15 @@ def build_catalog() -> dict[str, object]:
                 command["entry_pages"] = dict(entry_pages)
         commands.append(command)
     _normalize_shared_metadata(commands)
+    # 独立通行证命令默认领取牌海奖励；每日组合仍要求显式提供状态。
+    pass_command = next(command for command in commands if command["id"] == "battle-pass-daily")
+    next(arg for arg in pass_command["args"] if arg["name"] == "card_sea_claim_state")["default"] = "available"
     # 命令列表遵循每日任务首次出现的业务顺序，别名紧跟对应操作，便于对照修改。
     display_order = [
         "daily-rewards", "patrol-full-from-home", "patrol-quick-batch", "patrol-ads-batch", "patrol-ads-from-home",
         "mechanical-shock", "battle-pass-daily", "armed-descent", "mimic-card-library", "calendar-claim", "welfare-claim", "mail-claim",
         "legion-daily-rewards", "legion-reward-claims", "legion-sweep-batch", "legion-shop-purchases", "legion-journey-gifts",
-        "journey-daily-rewards", "journey-resource-claim", "journey-purifier-recruit",
+        "journey-daily-rewards", "journey-resource-claim", "journey-purifier-recruit", "journey-library",
         "base-training-hall", "base-training-hall-global-rescue", "base-training-hall-global-expedition", "base-training-hall-deep-abyss",
         "base-training-hall-terminal-crisis", "base-training-hall-battlefield-contest", "base-training-hall-element-trial", "base-training-hall-shop",
         "shop-training-hall",
@@ -532,7 +536,7 @@ def _phase_args(
     task_event: Callable[[str, str], None],
     phase_arguments: Sequence[str] = (),
     explicit_phase_arguments: set[str] | None = None,
-    pass_gate_values: tuple[str | None, str | None] = (None, None),
+    pass_gate_values: tuple[str | None, ...] = (None, None, None),
     armed_gate_values: tuple[str | None, str | None, int | None] = (None, None, None),
     mechanical_shock_gate_values: tuple[str | None, int | None, str | None] = (None, None, None),
     mimic_gate_values: tuple[str | None, str | None, int | None, str | None] = (None, None, None, None),
@@ -558,13 +562,30 @@ def _phase_args(
         return daily_value
 
     if phase.id == "battle_pass":
+        # 独立命令的默认假设不适用于日常阶段，未显式提供时保留安全 gate。
+        for argument_name in ("free_claim_state", "work_plan_sign_state", "card_sea_claim_state"):
+            if argument_name not in explicit_phase_arguments:
+                setattr(args, argument_name, None)
         args.free_claim_state = prefer_gate("free_claim_state", pass_gate_values[0])
         args.work_plan_sign_state = prefer_gate("work_plan_sign_state", pass_gate_values[1])
+        args.card_sea_claim_state = prefer_gate("card_sea_claim_state", pass_gate_values[2] if len(pass_gate_values) > 2 else None)
     elif phase.id == "armed_descent":
+        # 独立命令的默认假设不适用于日常阶段，未显式提供时保留安全 gate。
+        for argument_name in ("skip_animation_state", "free_draw_state", "task_claims"):
+            if argument_name not in explicit_phase_arguments:
+                setattr(args, argument_name, None)
         args.skip_animation_state = prefer_gate("skip_animation_state", armed_gate_values[0])
         args.free_draw_state = prefer_gate("free_draw_state", armed_gate_values[1])
         args.task_claims = prefer_gate("task_claims", armed_gate_values[2])
     elif phase.id == "mechanical_shock":
+        # 独立 CLI 的默认假设不适用于日常阶段；未显式提供时保留安全 gate。
+        for argument_name in (
+            "mechanical_shock_skip_animation_state",
+            "mechanical_shock_task_claims",
+            "mechanical_shock_mech_fight_claim_state",
+        ):
+            if argument_name not in explicit_phase_arguments:
+                setattr(args, argument_name, None)
         args.mechanical_shock_skip_animation_state = prefer_gate("mechanical_shock_skip_animation_state", mechanical_shock_gate_values[0])
         args.mechanical_shock_task_claims = prefer_gate("mechanical_shock_task_claims", mechanical_shock_gate_values[1])
         args.mechanical_shock_mech_fight_claim_state = prefer_gate("mechanical_shock_mech_fight_claim_state", mechanical_shock_gate_values[2])
@@ -640,7 +661,7 @@ def _run_daily_phase(
     has_previous_task: bool,
     phase_arguments: Sequence[str] = (),
     explicit_phase_arguments: set[str] | None = None,
-    pass_gate_values: tuple[str | None, str | None] = (None, None),
+    pass_gate_values: tuple[str | None, ...] = (None, None, None),
     armed_gate_values: tuple[str | None, str | None, int | None] = (None, None, None),
     mechanical_shock_gate_values: tuple[str | None, int | None, str | None] = (None, None, None),
     mimic_gate_values: tuple[str | None, str | None, int | None, str | None] = (None, None, None, None),
@@ -676,7 +697,7 @@ def _call_phase_with_events(
     has_previous_task: bool,
     phase_arguments: Sequence[str] = (),
     explicit_phase_arguments: set[str] | None = None,
-    pass_gate_values: tuple[str | None, str | None] = (None, None),
+    pass_gate_values: tuple[str | None, ...] = (None, None, None),
     armed_gate_values: tuple[str | None, str | None, int | None] = (None, None, None),
     mechanical_shock_gate_values: tuple[str | None, int | None, str | None] = (None, None, None),
     mimic_gate_values: tuple[str | None, str | None, int | None, str | None] = (None, None, None, None),
@@ -905,13 +926,14 @@ def run_request(
                     dry_run=dry_run,
                     explicit_from_task=explicit,
                     has_previous_task=has_previous,
-                    phase_arguments=phase_arguments_by_id.get(phase.id, ()),
+                    phase_arguments=phase_arguments,
                     explicit_phase_arguments=_explicit_argument_destinations(
-                        DAILY_PHASE_COMMANDS[phase.id], phase_arguments_by_id.get(phase.id, ())
+                        DAILY_PHASE_COMMANDS[phase.id], phase_arguments
                     ),
                     pass_gate_values=(
                         daily_args.pass_free_claim_state if "pass_free_claim_state" in explicit_daily_arguments else None,
                         daily_args.pass_work_plan_sign_state if "pass_work_plan_sign_state" in explicit_daily_arguments else None,
+                        daily_args.pass_card_sea_claim_state if "pass_card_sea_claim_state" in explicit_daily_arguments else None,
                     ),
                     armed_gate_values=(
                         daily_args.armed_skip_animation_state if "armed_skip_animation_state" in explicit_daily_arguments else None,

@@ -1,6 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import { buildDailyPhaseArgs, getCommandArgumentValue, groupCommandsByCategory, groupTasksByPhase, groupTasksByRoute, migrateSharedCommandArgs, PHASE_NAMES, PHASE_ORDER, setCommandArgumentValue, shouldExpandPermissionNotice, shouldRenderPermissionNotice } from "./task-view-model.js";
+import { buildDailyPhaseArgs, clearCardSeaConfirmation, getCommandArgumentValue, groupCommandsByCategory, groupTasksByPhase, groupTasksByRoute, migrateSharedCommandArgs, PHASE_NAMES, PHASE_ORDER, setCommandArgumentValue, shouldExpandPermissionNotice, shouldRenderPermissionNotice } from "./task-view-model.js";
 import "./styles.css";
 
 const state = {
@@ -66,6 +66,8 @@ const ARG_LABELS = {
   pass_work_plan_sign_state: "当天作战计划直免签到状态（本次确认）",
   free_claim_state: "通行证绿色一键领取状态（本次确认）",
   work_plan_sign_state: "当天作战计划直免签到状态（本次确认）",
+  card_sea_claim_state: "牌海列阵免费一键领取状态（本次确认）",
+  pass_card_sea_claim_state: "牌海列阵免费一键领取状态（本次确认）",
   mimic_skip_animation_state: "拟态牌库跳过动画状态（本次确认）",
   mimic_free_draw_state: "拟态牌库免费抽取状态（本次确认）",
   mimic_task_claims: "拟态牌库当前首行可领奖数（本次确认）",
@@ -294,7 +296,8 @@ function fieldControl(arg, current, commandId, { emptyChoiceLabel = "默认入�
   const required = arg.required ? "required" : "";
   const attrs = `data-arg="${escapeHtml(arg.name)}" ${required} ${state.isRunning || state.configError ? "disabled" : ""}`;
   if (Array.isArray(arg.choices) && arg.choices.length) {
-    const defaultChoice = !arg.required && value === "" ? `<option value="" selected>${escapeHtml(emptyChoiceLabel)}</option>` : "";
+    const placeholder = arg.name.endsWith("card_sea_claim_state") ? "请选择本次状态" : emptyChoiceLabel;
+    const defaultChoice = !arg.required && value === "" ? `<option value="" selected>${escapeHtml(placeholder)}</option>` : "";
     return `<label class="command-field"><span>${label}${arg.required ? " · 必填" : ""}</span><select ${attrs}>${defaultChoice}${arg.choices.map((choice) => `<option value="${escapeHtml(choice)}" ${String(choice) === String(value) ? "selected" : ""}>${escapeHtml(choiceLabel(choice, commandId, arg.name))}</option>`).join("")}</select></label>`;
   }
   if (["bool", "boolean", "flag"].includes(arg.type)) {
@@ -315,6 +318,7 @@ function choiceLabel(choice, commandId, argumentName) {
   if (argumentName === "mechanical_shock_skip_animation_state") return ({ checked: "已勾选", unchecked: "未勾选" })[choice] || choice;
   if (argumentName === "mechanical_shock_mech_fight_claim_state") return ({ available: "可领取", claimed: "已领取" })[choice] || choice;
   if (["pass_free_claim_state", "free_claim_state"].includes(argumentName)) return ({ available: "可领取", claimed: "已领取" })[choice] || choice;
+  if (["pass_card_sea_claim_state", "card_sea_claim_state"].includes(argumentName)) return ({ available: "可领取", claimed: "已领取" })[choice] || choice;
   if (["pass_work_plan_sign_state", "work_plan_sign_state"].includes(argumentName)) return ({ available: "可签到", claimed: "已签到" })[choice] || choice;
   if (argumentName === "mimic_skip_animation_state") return ({ checked: "已勾选", unchecked: "未勾选" })[choice] || choice;
   if (argumentName === "mimic_free_draw_state") return ({ available: "可领取", claimed: "已领取" })[choice] || choice;
@@ -411,6 +415,8 @@ function normalizeConfig(config, taskIds) {
   const enabled = taskIds.filter((id) => source.includes(id) && allowed.has(id));
   const start = enabled.includes(config.daily_start_task_id) ? config.daily_start_task_id : enabled[0] ?? null;
   const migrated = migrateSharedCommandArgs(config, commands());
+  // 牌海列阵领奖状态需要每次重新观察，不能沿用上次保存的值。
+  clearCardSeaConfirmation(migrated);
   return { ...migrated, enabled_task_ids: enabled, daily_start_task_id: start, command_args: migrated.command_args, dry_run: config.dry_run ?? true };
 }
 
@@ -552,6 +558,8 @@ async function beginRun(mode) {
       phase_args: sharedPhaseRun ? buildDailyPhaseArgs(phaseTasks, commands(), state.config) : {},
       dry_run: Boolean(state.config.dry_run),
     };
+    // 请求已捕获本次状态；清除持久配置，避免后续运行沿用旧观察。
+    clearCardSeaConfirmation(state.config);
     if (mode === "command" && command) state.config.last_command = command.id;
     state.isRunning = true;
     state.stopRequested = false;
