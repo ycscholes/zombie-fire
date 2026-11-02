@@ -849,9 +849,10 @@ class FocusEligibilityTests(unittest.TestCase):
         with (
             patch.object(zombie_click, "command_journey_resource_claim", side_effect=lambda _: (calls.append("resources"), 0)[1]),
             patch.object(zombie_click, "command_journey_purifier_recruit", side_effect=lambda _: (calls.append("purifier"), 0)[1]),
+            patch.object(zombie_click, "command_journey_library", side_effect=lambda _: (calls.append("library"), 0)[1]),
         ):
             self.assertEqual(zombie_click.command_journey_daily_rewards(args), 0)
-        self.assertEqual(calls, ["resources", "purifier"])
+        self.assertEqual(calls, ["resources", "purifier", "library"])
 
     def test_journey_purifier_dry_run_sends_no_input(self) -> None:
         with (
