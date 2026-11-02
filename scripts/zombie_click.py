@@ -49,6 +49,7 @@ _TASK_HANDLERS = {
     "command_welfare_claim": _home.command_welfare_claim,
     "command_journey_daily_rewards": _journey.command_journey_daily_rewards,
     "command_journey_purifier_recruit": _journey.command_journey_purifier_recruit,
+    "command_journey_library": _journey.command_journey_library,
     "command_journey_resource_claim": _journey.command_journey_resource_claim,
     "command_legion_daily_rewards": _legion.command_legion_daily_rewards,
     "command_legion_reward_claims": _legion.command_legion_reward_claims,
@@ -92,6 +93,7 @@ def _sync_task_compat(module: object) -> None:
     if module is _legion:
         module.command_legion_reward_claims = globals()["command_legion_reward_claims"]
     if module is _journey:
+        module.command_journey_library = globals()["command_journey_library"]
         module.command_journey_resource_claim = globals()["command_journey_resource_claim"]
         module.command_journey_purifier_recruit = globals()["command_journey_purifier_recruit"]
     for name in (
@@ -195,6 +197,8 @@ def command_mail_claim(args): return _task_call(_home, "command_mail_claim", arg
 def command_welfare_claim(args): return _task_call(_home, "command_welfare_claim", args)
 # 征途每日任务：依次领取资源和执行净化者招募。
 def command_journey_daily_rewards(args): return _task_call(_journey, "command_journey_daily_rewards", args)
+# 霍尔的藏书馆：打开任务、一键领奖、关闭任务窗口并返回征途。
+def command_journey_library(args): return _task_call(_journey, "command_journey_library", args)
 # 净化者招募：进入征途招募页面，执行一键招募并领取奖励。
 def command_journey_purifier_recruit(args): return _task_call(_journey, "command_journey_purifier_recruit", args)
 # 征途资源：进入征途，分别领取金币和木材并关闭奖励弹窗。
@@ -667,6 +671,12 @@ def build_parser() -> argparse.ArgumentParser:
     purifier_parser.add_argument("--backend", choices=CLICK_BACKENDS, default="auto")
     purifier_parser.add_argument("--dry-run", action="store_true", help="print planned points without clicking or sleeping")
     purifier_parser.set_defaults(func=command_journey_purifier_recruit)
+
+    # 藏书馆独立入口：仅领取免费任务奖励，最后返回征途。
+    library_parser = sub.add_parser("journey-library", help="霍尔的藏书馆：一键领取任务奖励并返回征途")
+    library_parser.add_argument("--backend", choices=CLICK_BACKENDS, default="auto")
+    library_parser.add_argument("--dry-run", action="store_true", help="print planned points without clicking or sleeping")
+    library_parser.set_defaults(func=command_journey_library)
 
     journey_daily_parser = sub.add_parser(
         "journey-daily-rewards",

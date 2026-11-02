@@ -135,3 +135,7 @@ to the action coordinate yourself; inspect the conversion with `dry-run`.
 
 完整巡逻保留独立的普通和广告循环，因为其奖励关闭等待和广告返回游戏检查
 与独立批次不同；不得为复用而省略这些检查或改变等待时间。
+
+### 霍尔的藏书馆
+
+`journey-library`：进入征途藏书馆 → 左上角任务 → 免费一键领取 → 关闭奖励 → 右上角关闭任务 → 左下角返回征途。已接入 `journey-daily-rewards` 末尾，支持 `--from-task library` 和 `--dry-run`。

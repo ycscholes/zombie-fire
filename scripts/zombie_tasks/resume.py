@@ -25,6 +25,7 @@ DAILY_TASK_IDS = (
     "legion.journey_gifts",
     "journey.resources",
     "journey.purifier",
+    "journey.library",
     "base.cafeteria",
     "base.global_rescue",
     "base.global_expedition",
@@ -40,7 +41,7 @@ DAILY_TASK_IDS = (
 LOCAL_TASK_IDS = {
     "patrol-full-from-home": ("claim", "quick_patrol", "ad_patrol"),
     "legion-daily-rewards": ("daily_cut", "foreign_rewards", "shop", "journey_gifts"),
-    "journey-daily-rewards": ("resources", "purifier"),
+    "journey-daily-rewards": ("resources", "purifier", "library"),
     "base-training-hall": (
         "cafeteria", "global_rescue", "global_expedition", "deep_abyss", "terminal_crisis",
         "battlefield_contest", "element_trial", "play_shop",
@@ -69,6 +70,7 @@ DAILY_TASK_ENTRY_PAGES = {
     "legion.journey_gifts": "军团页",
     "journey.resources": "首页",
     "journey.purifier": "首页",
+    "journey.library": "征途",
     "base.cafeteria": "基地页",
     "base.global_rescue": "训练大厅列表",
     "base.global_expedition": "训练大厅列表",
@@ -94,7 +96,7 @@ LOCAL_TASK_ENTRY_PAGES = {
         "shop": "军团页",
         "journey_gifts": "军团页",
     },
-    "journey-daily-rewards": {"resources": "首页", "purifier": "首页"},
+    "journey-daily-rewards": {"resources": "首页", "purifier": "首页", "library": "征途"},
     "base-training-hall": {
         "cafeteria": "基地页",
         "global_rescue": "训练大厅列表",
@@ -149,6 +151,7 @@ DAILY_TASK_TARGETS = {
     "legion.journey_gifts": ("legion", "journey_gifts"),
     "journey.resources": ("journey", "resources"),
     "journey.purifier": ("journey", "purifier"),
+    "journey.library": ("journey", "library"),
     "base.cafeteria": ("base", "cafeteria"),
     "base.global_rescue": ("base", "global_rescue"),
     "base.global_expedition": ("base", "global_expedition"),

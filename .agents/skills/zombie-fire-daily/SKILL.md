@@ -729,3 +729,7 @@ Report material outcomes only: patrol income, normal quick-patrol count,
 patrol-ad count, free red-dot surfaces claimed, legion actions, journey result
 or skip reason, shop direct-free claims, commercial/ambiguous skips, blockers,
 and total token usage from `functions.get_goal` / `update_goal` when available.
+
+## 霍尔的藏书馆
+
+征途每日任务顺序为资源领取 → 净化者招募 → 霍尔的藏书馆。独立命令为 `journey-library`。进入征途右侧藏书馆，打开左上角任务，免费一键领取并复用奖励关闭流程，然后关闭任务窗口、左下角返回征途。2026-11-02 实机确认任务窗口关闭按钮位于右上角；不点击抽取。

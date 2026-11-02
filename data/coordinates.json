@@ -922,6 +922,26 @@
       "x": 354,
       "y": 902,
       "description": "battle pass work-plan tab"
+    },
+    "journey_library_entry": {
+      "x": 424,
+      "y": 169,
+      "description": "征途右侧霍尔的藏书馆入口"
+    },
+    "journey_library_tasks": {
+      "x": 82,
+      "y": 197,
+      "description": "藏书馆左上角任务按钮"
+    },
+    "journey_library_claim": {
+      "x": 254,
+      "y": 729,
+      "description": "任务窗口免费一键领取"
+    },
+    "journey_library_close": {
+      "x": 423,
+      "y": 236,
+      "description": "任务窗口右上角关闭（实机确认）"
     }
   }
 }

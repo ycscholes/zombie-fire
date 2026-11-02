@@ -102,6 +102,7 @@ const TASK_CHOICE_NAMES = {
   shop: "玩法商店采购",
   resources: "征途资源",
   purifier: "净化者招募",
+  library: "霍尔的藏书馆",
   daily_cut: "军团每日一刀",
   foreign_rewards: "军团异域挑战奖励",
   shop_purchases: "军团商店采购",

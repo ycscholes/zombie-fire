@@ -75,8 +75,28 @@ def command_journey_purifier_recruit(args: argparse.Namespace) -> int:
     return 0
 
 
+def command_journey_library(args: argparse.Namespace) -> int:
+    """霍尔的藏书馆：进入任务窗口，一键领奖并关闭窗口，返回征途；不点击抽取。"""
+    bounds = prepare_command_bounds(args)
+    actions = ("journey_tab", "journey_library_entry", "journey_library_tasks",
+               "journey_library_claim", "reward_dismiss", "journey_library_close", "back_bottom_left")
+    points = scaled_points(bounds, *actions)
+    if args.dry_run:
+        print(f"journey library dry-run: points={points}")
+        return 0
+    for action in actions:
+        if action == "journey_library_claim":
+            backend = perform_reward_click(*points[action], args.backend, bounds)
+        elif action == "reward_dismiss":
+            backend = perform_dismiss_click(*points[action], args.backend, bounds)
+        else:
+            backend = perform_action(action, *points[action], args.backend, bounds, BUSINESS_WAITS)
+        print(f"journey library: {action} via {backend}", flush=True)
+    return 0
+
+
 def command_journey_daily_rewards(args: argparse.Namespace) -> int:
-    """征途每日任务：依次领取资源和执行净化者招募。"""
+    """征途每日任务：依次领取资源、招募净化者，最后领取霍尔的藏书馆任务奖励。"""
     selection = select_enabled_task_suffix(
         LOCAL_TASK_IDS["journey-daily-rewards"],
         getattr(args, "from_task", None),
@@ -87,6 +107,8 @@ def command_journey_daily_rewards(args: argparse.Namespace) -> int:
     for task_id, handler in (
         ("resources", command_journey_resource_claim),
         ("purifier", command_journey_purifier_recruit),
+        # 征途最后执行藏书馆，领奖后返回征途页。
+        ("library", command_journey_library),
     ):
         if task_id in selection.remaining:
             report_desktop_task(args, task_id, "started")
