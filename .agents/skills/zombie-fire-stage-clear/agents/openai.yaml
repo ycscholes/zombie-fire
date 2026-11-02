@@ -1,0 +1,4 @@
+interface:
+  display_name: "向僵尸开炮闯关"
+  short_description: "使用 Computer Use 监看战斗、优先学习子弹技能并处理精英掉落"
+  default_prompt: "使用 $zombie-fire-stage-clear 帮我打一局向僵尸开炮，每 10 秒检查画面，优先学习子弹技能。"
