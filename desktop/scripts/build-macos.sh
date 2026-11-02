@@ -47,10 +47,13 @@ npm run test:ui-model
 npm run self-test
 npm run tauri -- build --bundles app
 
-# 将可交付的应用副本放到稳定目录，避免清理 Cargo target 时丢失。
+# Tauri 将 bundle 暂存于 target；唯一保留的交付包固定在 release。
 APP_SOURCE="$DESKTOP_ROOT/src-tauri/target/release/bundle/macos/向僵尸开炮日常助手.app"
 APP_RELEASE_DIR="$DESKTOP_ROOT/release"
+APP_RELEASE="$APP_RELEASE_DIR/向僵尸开炮日常助手.app"
 mkdir -p "$APP_RELEASE_DIR"
-ditto "$APP_SOURCE" "$APP_RELEASE_DIR/向僵尸开炮日常助手.app"
-bash "$DESKTOP_ROOT/scripts/sign-macos.sh" "$APP_RELEASE_DIR/向僵尸开炮日常助手.app"
-echo "构建完成：$APP_RELEASE_DIR/向僵尸开炮日常助手.app"
+rm -rf "$APP_RELEASE"
+ditto "$APP_SOURCE" "$APP_RELEASE"
+bash "$DESKTOP_ROOT/scripts/sign-macos.sh" "$APP_RELEASE"
+rm -rf "$APP_SOURCE"
+echo "构建完成：$APP_RELEASE"
