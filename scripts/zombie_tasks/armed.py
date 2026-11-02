@@ -35,6 +35,7 @@ def command_armed_descent(args: argparse.Namespace) -> int:
         "ad_close_top", "reward_dismiss", "back_bottom_left",
     )
     points = scaled_points(bounds, *names)
+    points["armed_descent_entry"] = home_entry_point("armed_descent_entry", getattr(args, "armed_entry_position", None), bounds)
     if args.dry_run:
         print(
             "armed-descent dry-run: "

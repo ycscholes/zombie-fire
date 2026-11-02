@@ -542,34 +542,53 @@ def build_parser() -> argparse.ArgumentParser:
     patrol_full_parser.add_argument("--dry-run", action="store_true", help="print planned points without clicking or sleeping")
     patrol_full_parser.set_defaults(func=command_patrol_full_from_home)
 
-    # 武装降临：gate 必须来自本次 Computer Use 页面确认；无 gate 时任务安全跳过。
-    armed_parser = sub.add_parser("armed-descent", help="按已确认 gate 执行武装降临七步免费奖励")
-    armed_parser.add_argument("--skip-animation-state", choices=("checked", "unchecked"))
-    armed_parser.add_argument("--free-draw-state", choices=("available", "claimed"))
-    armed_parser.add_argument("--task-claims", type=int, help="本次确认当前首行可领取的连续条数，可为 0")
+    # 武装降临独立入口：默认假设 checked/available/3，页面状态不同时可覆盖。
+    armed_parser = sub.add_parser("armed-descent", help="使用默认或显式 gate 执行武装降临七步免费奖励")
+    armed_parser.add_argument("--armed-entry-position", type=int, choices=range(1, 5), default=ACTIONS["armed_descent_entry"].position, help="首页左侧入口位置（1 到 4）")
+    armed_parser.add_argument("--skip-animation-state", choices=("checked", "unchecked"), default="checked", help="动画状态假设（默认：checked）")
+    armed_parser.add_argument("--free-draw-state", choices=("available", "claimed"), default="available", help="免费抽取状态假设（默认：available）")
+    armed_parser.add_argument("--task-claims", type=int, default=3, help="当前首行连续可领取数假设，可为 0（默认：3）")
     armed_parser.add_argument("--backend", choices=CLICK_BACKENDS, default="auto")
     armed_parser.add_argument("--dry-run", action="store_true", help="打印执行计划，不点击或等待")
     armed_parser.set_defaults(func=command_armed_descent)
 
-    # 机械震荡独立入口：三项状态必须来自本次页面观察，任务首行最多确认三条。
-    mechanical_shock_parser = sub.add_parser("mechanical-shock", help="按本次确认 gate 执行机械震荡每日奖励")
-    mechanical_shock_parser.add_argument("--mechanical-shock-skip-animation-state", choices=("checked", "unchecked"))
-    mechanical_shock_parser.add_argument("--mechanical-shock-task-claims", type=int, help="本次确认当前首行可领取的连续条数，范围 0 到 3")
-    mechanical_shock_parser.add_argument("--mechanical-shock-mech-fight-claim-state", choices=("available", "claimed"), help="机甲械斗页一键领取状态的本次观察")
+    # 机械震荡独立入口：默认假设为 checked/3/available，可用本次页面状态覆盖，任务首行最多三条。
+    mechanical_shock_parser = sub.add_parser("mechanical-shock", help="使用默认或显式 gate 执行机械震荡每日奖励")
+    mechanical_shock_parser.add_argument("--mechanical-shock-entry-position", type=int, choices=range(1, 5), default=ACTIONS["mechanical_shock_entry"].position, help="首页左侧入口位置（1 到 4）")
+    mechanical_shock_parser.add_argument(
+        "--mechanical-shock-skip-animation-state",
+        choices=("checked", "unchecked"),
+        default="checked",
+        help="动画复选框状态假设（默认：checked）",
+    )
+    mechanical_shock_parser.add_argument(
+        "--mechanical-shock-task-claims",
+        type=int,
+        default=3,
+        help="当前首行连续可领取数假设，范围 0 到 3（默认：3）",
+    )
+    mechanical_shock_parser.add_argument(
+        "--mechanical-shock-mech-fight-claim-state",
+        choices=("available", "claimed"),
+        default="available",
+        help="机甲械斗一键领取状态假设（默认：available）",
+    )
     mechanical_shock_parser.add_argument("--backend", choices=CLICK_BACKENDS, default="auto")
     mechanical_shock_parser.add_argument("--dry-run", action="store_true", help="打印执行计划，不点击或等待")
     mechanical_shock_parser.set_defaults(func=command_mechanical_shock)
 
-    # 通行证独立入口：两个领取按钮分别要求本次页面观察，缺失状态时不点击对应按钮。
-    pass_parser = sub.add_parser("battle-pass-daily", help="按本次确认领取通行证免费奖励和当天作战计划签到")
-    pass_parser.add_argument("--free-claim-state", choices=("available", "claimed"), help="通行证绿色一键领取状态的本次页面观察")
-    pass_parser.add_argument("--work-plan-sign-state", choices=("available", "claimed"), help="当天作战计划直免签到状态的本次页面观察")
+    # 通行证独立入口：按状态领取免费奖励和签到，最后进入牌海列阵领奖并返回。
+    pass_parser = sub.add_parser("battle-pass-daily", help="按默认或显式状态领取通行证免费奖励和当天作战计划签到")
+    pass_parser.add_argument("--free-claim-state", choices=("available", "claimed"), default="available", help="通行证绿色一键领取状态假设（默认：available）")
+    pass_parser.add_argument("--work-plan-sign-state", choices=("available", "claimed"), default="available", help="当天作战计划直免签到状态假设（默认：available）")
+    pass_parser.add_argument("--card-sea-claim-state", choices=("available", "claimed"), default="available", help="牌海列阵免费一键领取状态假设（默认：available）")
     pass_parser.add_argument("--backend", choices=CLICK_BACKENDS, default="auto")
     pass_parser.add_argument("--dry-run", action="store_true", help="打印当天签到计划，不点击或等待")
     pass_parser.set_defaults(func=command_battle_pass_daily)
 
     # 独立拟态牌库入口：每次运行都要求显式传入四项当前页面观察值。
     mimic_parser = sub.add_parser("mimic-card-library", help="按本次确认执行拟态牌库免费奖励任务")
+    mimic_parser.add_argument("--mimic-entry-position", type=int, choices=range(1, 5), default=ACTIONS["mimic_card_library_entry"].position, help="首页左侧入口位置（1 到 4）")
     mimic_parser.add_argument("--mimic-skip-animation-state", choices=("checked", "unchecked"))
     mimic_parser.add_argument("--mimic-free-draw-state", choices=("available", "claimed"))
     mimic_parser.add_argument("--mimic-task-claims", type=int, help="本次确认当前首行可领取的连续条数，可为 0")
@@ -750,6 +769,10 @@ def build_parser() -> argparse.ArgumentParser:
         metavar="N",
         help="legacy resume numbering: 1=patrol, 2=calendar, 3=welfare, 4=mail, 5=legion, 6=journey, 7=base training hall, 8=shop training hall",
     )
+    # 综合日常复用三个单命令的首页入口位置，不改变各阶段的安全 gate。
+    daily_parser.add_argument("--armed-entry-position", type=int, choices=range(1, 5), default=ACTIONS["armed_descent_entry"].position, help="武装降临首页左侧位置")
+    daily_parser.add_argument("--mechanical-shock-entry-position", type=int, choices=range(1, 5), default=ACTIONS["mechanical_shock_entry"].position, help="机械震荡首页左侧位置")
+    daily_parser.add_argument("--mimic-entry-position", type=int, choices=range(1, 5), default=ACTIONS["mimic_card_library_entry"].position, help="拟态牌库首页左侧位置")
     daily_parser.add_argument("--armed-skip-animation-state", choices=("checked", "unchecked"), help="this-run Computer Use confirmation for the animation checkbox")
     daily_parser.add_argument("--armed-free-draw-state", choices=("available", "claimed"), help="this-run Computer Use confirmation for the once-daily free draw")
     daily_parser.add_argument("--armed-task-claims", type=int, help="this-run count of consecutive claimable first rows confirmed in the task list")

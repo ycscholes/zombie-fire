@@ -41,6 +41,7 @@ def command_mimic_card_library(args: argparse.Namespace) -> int:
         "ad_close_top", "reward_dismiss", "back_bottom_left",
     )
     points = scaled_points(bounds, *names)
+    points["mimic_card_library_entry"] = home_entry_point("mimic_card_library_entry", getattr(args, "mimic_entry_position", None), bounds)
     if args.dry_run:
         print(
             "mimic-card-library dry-run: "

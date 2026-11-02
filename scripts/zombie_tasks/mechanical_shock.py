@@ -51,10 +51,11 @@ def command_mechanical_shock(args: argparse.Namespace) -> int:
     names = (
         "mechanical_shock_entry", "mechanical_shock_skip_animation", "mechanical_shock_tasks",
         "mechanical_shock_task_claim_first", "mechanical_shock_tasks_close",
-        "mechanical_shock_mech_fight_tab", "mechanical_shock_mech_fight_claim",
+        "mechanical_shock_mech_fight_tab", "mechanical_shock_mech_fight_claim", "mechanical_shock_mech_fight_reward_dismiss",
         "reward_dismiss", "back_bottom_left",
     )
     points = scaled_points(bounds, *names)
+    points["mechanical_shock_entry"] = home_entry_point("mechanical_shock_entry", getattr(args, "mechanical_shock_entry_position", None), bounds)
     if args.dry_run:
         print(
             "mechanical-shock dry-run: "

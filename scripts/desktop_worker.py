@@ -115,6 +115,15 @@ _SHARED_ARGUMENT_KEYS = {
     "base-training-hall-battlefield-contest": {"battle_times": "base.battle_times"},
 }
 
+# 单命令和综合日常共用位置，App 保存后用于下一次运行。
+for _command, _argument, _key in (
+    ("armed-descent", "armed_entry_position", "armed.entry_position"),
+    ("mechanical-shock", "mechanical_shock_entry_position", "mechanical_shock.entry_position"),
+    ("mimic-card-library", "mimic_entry_position", "mimic.entry_position"),
+):
+    _SHARED_ARGUMENT_KEYS[_command][_argument] = _key
+    _SHARED_ARGUMENT_KEYS["daily-rewards"][_argument] = _key
+
 
 def _shared_argument_key(command_id: str, argument_name: str) -> str | None:
     if argument_name == "backend":
@@ -879,6 +888,15 @@ def run_request(
                 is_first_phase = phase is plan[0]
                 explicit = from_task if is_first_phase else None
                 has_previous = not is_first_phase
+                phase_arguments = list(phase_arguments_by_id.get(phase.id, ()))
+                position_arguments = {
+                    "armed_descent": "armed_entry_position",
+                    "mechanical_shock": "mechanical_shock_entry_position",
+                    "mimic_card_library": "mimic_entry_position",
+                }
+                position_name = position_arguments.get(phase.id)
+                if position_name and position_name in explicit_daily_arguments and position_name not in _explicit_argument_destinations(DAILY_PHASE_COMMANDS[phase.id], phase_arguments):
+                    phase_arguments.extend(["--" + position_name.replace("_", "-"), str(getattr(daily_args, position_name))])
                 _call_phase_with_events(
                     phase,
                     report_task,

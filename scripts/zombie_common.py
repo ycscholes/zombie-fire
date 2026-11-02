@@ -615,6 +615,16 @@ def scaled_points(bounds: Bounds, *names: str) -> Dict[str, Tuple[int, int]]:
     return {name: scale_point(ACTIONS[name], bounds) for name in names}
 
 
+def home_entry_point(name: str, position: int | None, bounds: Bounds) -> Tuple[int, int]:
+    """按首页左侧位置换算入口坐标；未指定时保留配置文件中的坐标。"""
+    action = ACTIONS[name]
+    if position is None:
+        return scale_point(action, bounds)
+    if position not in (1, 2, 3, 4):
+        raise ClickError("首页入口位置必须为 1 到 4")
+    return scale_point(Action(action.x, (169, 230, 292, 354)[position - 1], action.desc), bounds)
+
+
 def click_quartz(x: int, y: int) -> bool:
     try:
         import Quartz  # type: ignore

@@ -30,6 +30,9 @@ const state = {
 
 const byId = (id) => document.getElementById(id);
 const ARG_LABELS = {
+  armed_entry_position: "武装降临左侧入口位置",
+  mechanical_shock_entry_position: "机械震荡左侧入口位置",
+  mimic_entry_position: "拟态牌库左侧入口位置",
   times: "执行次数",
   quick_times: "普通快速巡逻次数",
   ad_times: "广告快速巡逻次数",
