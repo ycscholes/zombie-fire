@@ -547,9 +547,10 @@
       "x": 77,
       "y": 292,
       "description": "Mechanical Shock home entry",
-      "enabled": true,
-      "position": 3,
-      "position_note": "第三个位置为 y=292，已验证"
+      "enabled": false,
+      "position": null,
+      "position_note": null,
+      "status_note": "用户确认首页左侧当前没有机械震荡入口，暂时跳过自动点击；待确认新槽位后再启用。"
     },
     "mechanical_shock_mech_fight_claim": {
       "x": 123,
@@ -590,8 +591,8 @@
       "x": 77,
       "y": 292,
       "description": "Mimic card library home entry",
-      "position": 3,
-      "position_note": "第三个位置为 y=292，已验证"
+      "position": 4,
+      "position_note": "推断为第 4 个位置，坐标沿用已验证的 y=292，尚未实机验证。"
     },
     "mimic_free_draw": {
       "x": 151,

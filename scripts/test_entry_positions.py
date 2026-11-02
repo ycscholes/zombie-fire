@@ -14,7 +14,7 @@ class EntryPositionTests(unittest.TestCase):
 
     def test_commands_expose_position_defaults_and_shared_keys(self):
         commands = {c["id"]: c for c in desktop_worker.build_catalog()["commands"]}
-        for command, name, default in (("armed-descent", "armed_entry_position", 1), ("mechanical-shock", "mechanical_shock_entry_position", 3), ("mimic-card-library", "mimic_entry_position", 3)):
+        for command, name, default in (("armed-descent", "armed_entry_position", 1), ("mechanical-shock", "mechanical_shock_entry_position", None), ("mimic-card-library", "mimic_entry_position", 4)):
             field = next(a for a in commands[command]["args"] if a["name"] == name)
             self.assertEqual(field["default"], default)
             self.assertEqual(field["choices"], [1, 2, 3, 4])
@@ -24,7 +24,6 @@ class EntryPositionTests(unittest.TestCase):
     def test_standalone_dry_runs_apply_selected_position(self):
         cases = (
             ("armed-descent", "--armed-entry-position", "armed_descent_entry", []),
-            ("mechanical-shock", "--mechanical-shock-entry-position", "mechanical_shock_entry", []),
             ("mimic-card-library", "--mimic-entry-position", "mimic_card_library_entry", ["--mimic-skip-animation-state", "checked", "--mimic-free-draw-state", "claimed", "--mimic-task-claims", "0", "--mimic-one-click-claim-state", "claimed"]),
         )
         for command, flag, entry, extra in cases:
