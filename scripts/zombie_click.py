@@ -467,8 +467,10 @@ def command_seq(args: argparse.Namespace) -> int:
 def command_self_test(args: argparse.Namespace) -> int:
     """坐标自检：使用模拟窗口验证坐标缩放结果，不操作游戏。"""
     mock = Bounds("MOCK", "mock", 10, 20, BASE_WIDTH * 2, BASE_HEIGHT * 2)
-    point = scale_point(ACTIONS["reward_dismiss"], mock)
-    expected = (10 + 500, 20 + 1640)
+    action = ACTIONS["reward_dismiss"]
+    point = scale_point(action, mock)
+    # 期望值按当前外置坐标计算，避免坐标调整后自检仍绑定旧的硬编码基准。
+    expected = (mock.x + action.x * 2, mock.y + action.y * 2)
     if point != expected:
         raise ClickError(f"scale self-test failed: got {point}, expected {expected}")
     print("self-test ok")
