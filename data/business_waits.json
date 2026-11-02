@@ -1,0 +1,91 @@
+{
+  "schema_version": 1,
+  "waits": {
+    "base": {
+      "abyss_challenge": 3.0,
+      "abyss_entry": 0.5,
+      "abyss_fail_return": 2.0,
+      "abyss_reward_dismiss": 1.0,
+      "battle_challenge": 1.0,
+      "core_trial": 1.5,
+      "final_return": 0.5,
+      "global_expedition_challenge": 1.0,
+      "global_rescue_challenge": 1.5,
+      "list_scroll": 1.5,
+      "play_shop_before_close": 0.5,
+      "play_shop_skill_manual": 1.0,
+      "terminal_crisis_confirm": 0.5,
+      "terminal_crisis_return": 1.0,
+      "training_hall": 2.5
+    },
+    "home": {
+      "calendar_top": 0.3,
+      "mail_close": 0.3,
+      "mail_entry": 0.3,
+      "right_menu": 0.3,
+      "welfare_entry": 0.3,
+      "welfare_menu_drag": 0.3,
+      "welfare_reward_popup_dismiss": 0.3
+    },
+    "journey": {
+      "journey_tab": 2.5
+    },
+    "patrol": {
+      "patrol_ad_between": 0.5,
+      "patrol_ad_close": 2.0,
+      "patrol_ad_start": 33.0,
+      "patrol_claim": 1.5,
+      "patrol_close": 0.3,
+      "patrol_reward_dismiss": 0.3,
+      "patrol_truck": 0.3,
+      "quick_patrol_between": 0.3,
+      "quick_patrol_reward": 1.5
+    },
+    "legion": {
+      "legion_foreign_challenge": 0.3,
+      "legion_reward_left": 0.3,
+      "legion_sweep": 0.3,
+      "legion_sweep_between": 0.3,
+      "legion_sweep_confirm": 0.3
+    },
+    "legion_journey_gifts": {
+      "legion_journey_base_entry": 1.0,
+      "legion_journey_entry": 0.5,
+      "legion_journey_gifts": 0.5
+    },
+    "armed": {
+      "ad": 33.0,
+      "ad_close": 2.0,
+      "animation_toggle": 0.3,
+      "entry": 0.5,
+      "task_close": 0.3,
+      "task_list": 0.5,
+      "task_refresh": 0.5,
+      "tab": 0.5
+    },
+    "mimic": {
+      "ad": 33.0,
+      "ad_close": 2.0,
+      "animation_toggle": 0.3,
+      "entry": 0.5,
+      "reward_page": 0.5,
+      "task_close": 0.3,
+      "task_list": 0.5,
+      "task_refresh": 0.5
+    },
+    "mechanical_shock": {
+      "animation_toggle": 0.3,
+      "entry": 1.0,
+      "task_close": 0.3,
+      "task_list": 0.5,
+      "task_refresh": 0.5,
+      "tab": 0.5
+    },
+    "battle_pass": {
+      "card_sea_tab": 1.0,
+      "claim_refresh": 1.0,
+      "entry": 0.5,
+      "tab": 0.5
+    }
+  }
+}

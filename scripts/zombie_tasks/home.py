@@ -4,16 +4,9 @@ from __future__ import annotations
 
 from ..zombie_common import *
 from ..zombie_actions import *
+from ..zombie_waits import load_wait_group
 
-BUSINESS_WAITS = {
-    "right_menu": 0.3,
-    "mail_entry": 0.3,
-    "mail_close": 0.3,
-    "calendar_top": 0.3,
-    "welfare_menu_drag": 0.3,
-    "welfare_entry": 0.3,
-    "welfare_reward_popup_dismiss": 0.3,
-}
+BUSINESS_WAITS = load_wait_group("home")
 
 def command_mail_claim(args: argparse.Namespace) -> int:
     """邮件：打开右上角菜单，一键领取邮件奖励后关闭邮件和菜单。"""

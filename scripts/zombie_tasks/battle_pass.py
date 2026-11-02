@@ -6,22 +6,26 @@ from datetime import datetime
 
 from ..zombie_common import *
 from ..zombie_actions import *
+from ..zombie_waits import load_wait_group
 from .base import scroll_to_bottom
 from .resume import report_desktop_task
 
 
-PASS_WAITS = {"entry": 0.5, "tab": 0.5, "claim_refresh": 1.0}
+PASS_WAITS = load_wait_group("battle_pass")
 WEEKDAY_NAMES = ("周一", "周二", "周三", "周四", "周五", "周六", "周日")
 
 
 def command_battle_pass_daily(args: argparse.Namespace) -> int:
-    """按本次页面确认领取通行证免费一键奖励和作战计划当天签到。"""
+    """领取通行证、作战计划和牌海列阵的免费奖励后返回首页。"""
     free_state = getattr(args, "free_claim_state", None)
     sign_state = getattr(args, "work_plan_sign_state", None)
+    card_state = getattr(args, "card_sea_claim_state", None)
     if free_state not in {None, "available", "claimed"}:
         raise ClickError("--free-claim-state must be available or claimed")
     if sign_state not in {None, "available", "claimed"}:
         raise ClickError("--work-plan-sign-state must be available or claimed")
+    if card_state not in {None, "available", "claimed"}:
+        raise ClickError("--card-sea-claim-state must be available or claimed")
 
     task_id = "pass.daily"
     missing = []

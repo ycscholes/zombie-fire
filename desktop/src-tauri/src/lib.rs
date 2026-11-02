@@ -27,6 +27,8 @@ use tauri_plugin_shell::{
 
 const WORKER_SIDECAR: &str = "zombie-fire-worker";
 const CGCLICK_RESOURCE: &str = "resources/bin/zombie_cgclick";
+const DEFAULT_COORDINATES_JSON: &str = include_str!("../../../data/coordinates.json");
+const DEFAULT_BUSINESS_WAITS_JSON: &str = include_str!("../../../data/business_waits.json");
 const STOP_CONTROL_LINE: &[u8] = b"{\"type\":\"stop\"}\n";
 const STOP_GRACE: Duration = Duration::from_secs(6);
 const LOG_ROTATE_BYTES: u64 = 5 * 1024 * 1024;
@@ -105,6 +107,8 @@ struct DataPaths {
     config: PathBuf,
     progress: PathBuf,
     logs: PathBuf,
+    coordinates: PathBuf,
+    business_waits: PathBuf,
 }
 
 impl DataPaths {
@@ -113,6 +117,8 @@ impl DataPaths {
             config: app_data_dir.join("config.json"),
             progress: app_data_dir.join("progress.json"),
             logs: app_data_dir.join("runs.jsonl"),
+            coordinates: app_data_dir.join("coordinates.json"),
+            business_waits: app_data_dir.join("business_waits.json"),
         }
     }
 }
@@ -137,6 +143,14 @@ impl AppState {
         fs::create_dir_all(&app_data_dir)
             .map_err(|error| format!("无法创建应用数据目录：{error}"))?;
         let paths = DataPaths::new(app_data_dir);
+        if !paths.coordinates.exists() {
+            fs::write(&paths.coordinates, DEFAULT_COORDINATES_JSON)
+                .map_err(|error| format!("无法创建默认坐标配置：{error}"))?;
+        }
+        if !paths.business_waits.exists() {
+            fs::write(&paths.business_waits, DEFAULT_BUSINESS_WAITS_JSON)
+                .map_err(|error| format!("无法创建默认业务等待配置：{error}"))?;
+        }
         if let Some(saved) = read_json::<PersistedProgress>(&paths.progress)? {
             let recovered = recover_progress(saved.clone());
             if recovered != saved {
@@ -482,10 +496,14 @@ async fn start_run(
             return Err(format!("桌面执行组件未安装：{error}"));
         }
     };
+    let coordinates_path = state.paths.coordinates.to_string_lossy().into_owned();
+    let business_waits_path = state.paths.business_waits.to_string_lossy().into_owned();
     sidecar = sidecar
         .args(["run"])
         .env("PYTHONUTF8", "1")
         .env("PYTHONUNBUFFERED", "1")
+        .env("ZOMBIE_COORDINATES_FILE", coordinates_path)
+        .env("ZOMBIE_BUSINESS_WAITS_FILE", business_waits_path)
         .set_process_group(true);
     if let Ok(helper) = app
         .path()
@@ -610,6 +628,8 @@ impl DataPaths {
             config: self.config.clone(),
             progress: self.progress.clone(),
             logs: self.logs.clone(),
+            coordinates: self.coordinates.clone(),
+            business_waits: self.business_waits.clone(),
         }
     }
 }
@@ -969,4 +989,67 @@ pub fn run() {
                 }
             }
         });
+}
+
+#[cfg(test)]
+mod coordinate_config_tests {
+    use super::*;
+
+    #[test]
+    fn app_initialization_creates_coordinate_file_once_and_preserves_edits() {
+        let app_data_dir = std::env::temp_dir().join(format!(
+            "zombie-fire-coordinate-config-{}-{}",
+            std::process::id(),
+            unix_millis()
+        ));
+        let state = AppState::initialize(app_data_dir.clone()).expect("app state initializes");
+        let coordinates = state.paths.coordinates.clone();
+        drop(state);
+
+        let first = fs::read_to_string(&coordinates).expect("initial coordinate file exists");
+        let first_json: Value = serde_json::from_str(&first).expect("default file is JSON");
+        assert_eq!(first_json["actions"]["mimic_card_library_entry"]["x"], 77);
+
+        let edited = "{\"schema_version\":1,\"actions\":{}}";
+        fs::write(&coordinates, edited).expect("coordinate file can be edited");
+        let _state = AppState::initialize(app_data_dir.clone()).expect("app state reinitializes");
+        assert_eq!(
+            fs::read_to_string(&coordinates).expect("edited file remains"),
+            edited
+        );
+
+        fs::remove_dir_all(app_data_dir).expect("test app data is removed");
+    }
+}
+
+#[cfg(test)]
+mod business_waits_config_tests {
+    use super::*;
+
+    #[test]
+    fn app_initialization_creates_business_wait_file_once_and_preserves_edits() {
+        let app_data_dir = std::env::temp_dir().join(format!(
+            "zombie-fire-business-waits-config-{}-{}",
+            std::process::id(),
+            unix_millis()
+        ));
+        let state = AppState::initialize(app_data_dir.clone()).expect("app state initializes");
+        let business_waits = state.paths.business_waits.clone();
+        drop(state);
+
+        let initial = fs::read_to_string(&business_waits).expect("initial wait file exists");
+        let initial_json: Value = serde_json::from_str(&initial).expect("default file is JSON");
+        assert_eq!(initial_json["schema_version"], 1);
+        assert_eq!(initial_json["waits"]["armed"]["entry"], 0.5);
+
+        let edited = "{\"schema_version\":1,\"waits\":{}}";
+        fs::write(&business_waits, edited).expect("wait file can be edited");
+        let _state = AppState::initialize(app_data_dir.clone()).expect("app state reinitializes");
+        assert_eq!(
+            fs::read_to_string(&business_waits).expect("edited file remains"),
+            edited
+        );
+
+        fs::remove_dir_all(app_data_dir).expect("test app data is removed");
+    }
 }

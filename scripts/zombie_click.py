@@ -304,16 +304,27 @@ def print_json(data: object, as_json: bool) -> None:
 
 
 def command_list(args: argparse.Namespace) -> int:
-    """列出所有已校准动作的名称、坐标和说明。"""
+    """列出动作 ID、基准坐标、位置编号和启用状态。"""
     rows = [
-        {"name": name, "x": action.x, "y": action.y, "description": action.desc}
+        {
+            "name": name,
+            "x": action.x,
+            "y": action.y,
+            "description": action.desc,
+            "enabled": action.enabled,
+            "position": action.position,
+            "position_note": action.position_note,
+            "status_note": action.status_note,
+        }
         for name, action in sorted(ACTIONS.items())
     ]
     if args.json:
         print_json(rows, True)
     else:
         for row in rows:
-            print(f"{row['name']}\t({row['x']},{row['y']})\t{row['description']}")
+            position = f"第{row['position']}位" if row["position"] is not None else "未编号"
+            status = "启用" if row["enabled"] else f"停用：{row['status_note']}"
+            print(f"{row['name']}\t({row['x']},{row['y']})\t{position}\t{status}\t{row['description']}")
     return 0
 
 
@@ -388,9 +399,13 @@ def command_fit_window(args: argparse.Namespace) -> int:
 def resolve_action(name: str) -> Action:
     session_started = False
     try:
-        return ACTIONS[name]
+        action = ACTIONS[name]
     except KeyError as exc:
         raise ClickError(f"unknown action {name!r}; run 'list' for valid names") from exc
+    if not action.enabled:
+        reason = action.status_note or "disabled in coordinate configuration"
+        raise ClickError(f"action {name!r} is disabled: {reason}")
+    return action
 
 
 def command_dry_run(args: argparse.Namespace) -> int:

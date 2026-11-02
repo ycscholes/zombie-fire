@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from ..zombie_common import *
 from ..zombie_actions import *
+from ..zombie_waits import load_wait_group
 from .resume import (
     LOCAL_TASK_IDS,
     print_task_selection,
@@ -12,12 +13,10 @@ from .resume import (
 )
 
 
-BUSINESS_WAITS = {
-    "journey_tab": 1.0,
-}
+BUSINESS_WAITS = load_wait_group("journey")
 
 def command_journey_resource_claim(args: argparse.Namespace) -> int:
-    """征途资源：进入征途，分别领取金币和木材并关闭奖励弹窗。"""
+    """征途资源：进入征途，只领取金币并关闭奖励弹窗。"""
     bounds = prepare_command_bounds(args)
     points = scaled_points(
         bounds,

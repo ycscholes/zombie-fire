@@ -6,14 +6,23 @@ import argparse
 
 from ..zombie_common import *
 from ..zombie_actions import *
+from ..zombie_waits import load_wait_group
 from .resume import report_desktop_task
 
 
-MECHANICAL_SHOCK_WAITS = {"entry": 0.5, "task_list": 0.5, "task_refresh": 0.5, "tab": 0.5}
+MECHANICAL_SHOCK_WAITS = load_wait_group("mechanical_shock")
 
 
 def command_mechanical_shock(args: argparse.Namespace) -> int:
-    """按本次确认的动画勾选、当前首行可领奖数和机甲械斗一键领取状态执行机械震荡。"""
+    """按参数提供的动画状态、当前首行领取数和机甲械斗状态执行机械震荡。"""
+    entry = ACTIONS["mechanical_shock_entry"]
+    if not entry.enabled:
+        args.task_skipped_reason = entry.status_note or "mechanical-shock entry is disabled in coordinate configuration"
+        report_desktop_task(args, "mechanical.shock", "started")
+        print(f"mechanical-shock skipped: {args.task_skipped_reason}")
+        report_desktop_task(args, "mechanical.shock", "skipped")
+        return 0
+
     skip_state = getattr(args, "mechanical_shock_skip_animation_state", None)
     claim_count = getattr(args, "mechanical_shock_task_claims", None)
     mech_fight_state = getattr(args, "mechanical_shock_mech_fight_claim_state", None)
@@ -75,7 +84,7 @@ def command_mechanical_shock(args: argparse.Namespace) -> int:
         set_phase_state(args, "mechanical_shock_animation_in_progress")
         click("mechanical_shock_skip_animation")
         set_phase_state(args, "mechanical_shock_page_opened")
-        sleep_between(0.3)
+        sleep_between(MECHANICAL_SHOCK_WAITS["animation_toggle"])
     # 3. 任务列表会在领取后重排；只按本次确认数量领取当前首行并关闭对应奖励。
     set_phase_state(args, "mechanical_shock_tasks_opening")
     click("mechanical_shock_tasks")
@@ -106,7 +115,7 @@ def command_mechanical_shock(args: argparse.Namespace) -> int:
     set_phase_state(args, "mechanical_shock_tasks_closing")
     click("mechanical_shock_tasks_close")
     set_phase_state(args, "mechanical_shock_page_opened")
-    sleep_between(0.3)
+    sleep_between(MECHANICAL_SHOCK_WAITS["task_close"])
     set_phase_state(args, "mechanical_shock_mech_fight_opening")
     click("mechanical_shock_mech_fight_tab", kind="tab")
     set_phase_state(args, "mechanical_shock_mech_fight_opened")

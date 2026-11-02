@@ -6,10 +6,11 @@ import argparse
 
 from ..zombie_common import *
 from ..zombie_actions import *
+from ..zombie_waits import load_wait_group
 from .resume import report_desktop_task
 
 
-MIMIC_WAITS = {"entry": 0.5, "task_list": 0.5, "task_refresh": 0.5, "reward_page": 0.5, "ad": 33.0, "ad_close": 2.0}
+MIMIC_WAITS = load_wait_group("mimic")
 
 
 def command_mimic_card_library(args: argparse.Namespace) -> int:
@@ -66,7 +67,7 @@ def command_mimic_card_library(args: argparse.Namespace) -> int:
     # 2. 只在本次确认未勾选时点击一次，避免重复切换开关。
     if skip_state == "unchecked":
         click("mimic_skip_animation")
-        sleep_between(0.3)
+        sleep_between(MIMIC_WAITS["animation_toggle"])
     # 3. 免费抽取至多一次；开始点击失败可退回首页，广告阶段失败则停止后续任务。
     if draw_state == "available":
         def start_free_draw(x: int, y: int, backend: str, expected_bounds: Bounds) -> str:
@@ -117,7 +118,7 @@ def command_mimic_card_library(args: argparse.Namespace) -> int:
     set_phase_state(args, "mimic_tasks_closing")
     click("mimic_tasks_close")
     set_phase_state(args, "mimic_page_opened")
-    sleep_between(0.3)
+    sleep_between(MIMIC_WAITS["task_close"])
     set_phase_state(args, "mimic_rewards_opening")
     click("mimic_rewards_entry")
     set_phase_state(args, "mimic_rewards_opened")

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from ..zombie_common import *
 from ..zombie_actions import *
+from ..zombie_waits import load_wait_group
 from .resume import (
     LOCAL_TASK_IDS,
     print_task_selection,
@@ -14,13 +15,7 @@ from .resume import (
 
 from .base import scroll_to_bottom as _base_scroll_to_bottom
 
-BUSINESS_WAITS = {
-    "legion_foreign_challenge": 0.3,
-    "legion_sweep": 0.3,
-    "legion_sweep_confirm": 0.3,
-    "legion_sweep_between": 0.3,
-    "legion_reward_left": 0.3,
-}
+BUSINESS_WAITS = load_wait_group("legion")
 
 
 def scroll_legion_shop_to_bottom(args: argparse.Namespace) -> None:
@@ -82,11 +77,7 @@ JOURNEY_GIFT_ACTIONS = (
     "legion_journey_sweep", "legion_journey_search_close",
     "legion_journey_base_entry", "legion_tab", "back_bottom_left",
 )
-JOURNEY_GIFT_WAITS = {
-    "legion_journey_entry": 0.5,
-    "legion_journey_gifts": 0.5,
-    "legion_journey_base_entry": 1.0,
-}
+JOURNEY_GIFT_WAITS = load_wait_group("legion_journey_gifts")
 
 
 def command_legion_journey_gifts(args: argparse.Namespace) -> int:

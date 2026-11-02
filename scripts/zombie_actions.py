@@ -1,198 +1,126 @@
-"""Calibrated action coordinates for the game surfaces."""
+"""游戏动作定义与可维护的外部坐标加载。"""
 
+from __future__ import annotations
+
+import json
+import os
+import sys
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Dict, Iterable
+
 
 @dataclass(frozen=True)
 class Action:
     x: int
     y: int
     desc: str
+    enabled: bool = True
+    position: int | None = None
+    position_note: str | None = None
+    status_note: str | None = None
 
 
-ACTIONS: Dict[str, Action] = {
-    "patrol_truck": Action(82, 738, "home patrol truck"),
-    "patrol_claim": Action(347, 696, "patrol income claim"),
-    "quick_patrol": Action(143, 697, "quick patrol/ad patrol button"),
-    "quick_patrol_icon": Action(120, 696, "quick patrol left icon/video area"),
-    "patrol_close": Action(422, 237, "close patrol panel"),
-    "reward_dismiss": Action(250, 820, "dismiss reward popup"),
-    "ad_close_top": Action(468, 75, "top-right ad close"),
-    "armed_descent_entry": Action(78, 213, "Armed Descent home entry"),
-    "armed_skip_animation": Action(321, 787, "Armed Descent skip-animation checkbox"),
-    "armed_free_draw_ad": Action(152, 823, "Armed Descent once-daily free ad draw"),
-    "armed_tasks": Action(80, 195, "Armed Descent task list entry"),
-    "armed_task_claim_first": Action(355, 311, "Armed Descent current first claim row"),
-    "armed_tasks_close": Action(417, 221, "Armed Descent task modal close"),
-    "armed_arsenal_tab": Action(417, 909, "Armed Descent arsenal tab"),
-    "armed_arsenal_claim": Action(122, 823, "Armed Descent arsenal one-click claim"),
-    "mechanical_shock_entry": Action(78, 213, "Mechanical Shock home entry"),
-    "mechanical_shock_skip_animation": Action(322, 787, "Mechanical Shock skip-animation checkbox"),
-    "mechanical_shock_tasks": Action(80, 197, "Mechanical Shock task list entry"),
-    "mechanical_shock_task_claim_first": Action(354, 311, "Mechanical Shock current first claim row"),
-    "mechanical_shock_tasks_close": Action(418, 221, "Mechanical Shock task modal close"),
-    "mechanical_shock_mech_fight_tab": Action(418, 908, "Mechanical Shock mech-fight tab"),
-    "mechanical_shock_mech_fight_claim": Action(123, 824, "Mechanical Shock mech-fight one-click claim"),
-    "mimic_card_library_entry": Action(77, 333, "Mimic card library home entry"),
-    "mimic_skip_animation": Action(147, 915, "Mimic card library skip-animation checkbox"),
-    "mimic_free_draw": Action(151, 850, "Mimic card library once-daily free draw"),
-    "mimic_tasks": Action(80, 193, "Mimic card library task list entry"),
-    "mimic_task_claim_first": Action(355, 311, "Mimic card library current first claim row"),
-    "mimic_tasks_close": Action(417, 221, "Mimic card library task modal close"),
-    "mimic_rewards_entry": Action(417, 129, "Mimic card library top-right red-dot rewards entry"),
-    "mimic_rewards_claim": Action(124, 824, "Mimic card library free one-click reward claim"),
-    "ad_close_lower": Action(468, 578, "lower floating ad/card close"),
-    "calendar_top": Action(318, 119, "top calendar entry on home"),
-    "calendar_gift": Action(340, 270, "calendar visible gift"),
-    "calendar_close": Action(423, 202, "calendar weekly/activity page close button"),
-    "right_menu": Action(428, 162, "home right-side hamburger expandable menu"),
-    "mail_entry": Action(390, 211, "mail entry after opening the top-right menu"),
-    "mail_claim_all": Action(252, 720, "mail one-click claim button"),
-    "mail_reward_popup_dismiss": Action(250, 315, "dismiss mail reward popup or safely tap mail header"),
-    "mail_close": Action(425, 226, "mail page close button"),
-    "mail_menu_dismiss": Action(250, 450, "safe home-center tap to dismiss the top-right menu"),
-    "welfare_menu_drag_start": Action(448, 390, "right-side menu drag start below welfare"),
-    "welfare_menu_drag_end": Action(448, 160, "right-side menu drag end to reveal welfare"),
-    "welfare_entry": Action(448, 370, "welfare entry after scrolling the right-side menu"),
-    "welfare_reward_popup_dismiss": Action(250, 600, "dismiss the seven-day welfare free-reward popup"),
-    "pass_entry": Action(430, 332, "right-side battle pass entry on home"),
-    "pass_free_claim": Action(112, 837, "battle pass free one-click claim"),
-    "work_plan_tab": Action(354, 902, "battle pass work-plan tab"),
-    "work_plan_sign_day1": Action(387, 335, "work-plan day-1 free sign-in row"),
-    "work_plan_sign_day2": Action(387, 435, "work-plan day-2 free sign-in row"),
-    "work_plan_sign_day3": Action(387, 535, "work-plan day-3 free sign-in row"),
-    "work_plan_sign_day4": Action(387, 635, "work-plan day-4 free sign-in row"),
-    "work_plan_sign_day5": Action(387, 735, "work-plan day-5 free sign-in row"),
-    "work_plan_sign": Action(387, 844, "work-plan day-6 and scrolled day-7 free sign-in button"),
-    "work_plan_sunday_drag_start": Action(63, 840, "work-plan Sunday one-row scroll start at the left edge; visually inferred, not live-verified"),
-    "work_plan_sunday_drag_end": Action(63, 740, "work-plan Sunday one-row scroll end at the left edge; visually inferred, not live-verified"),
-    "battle_tab": Action(250, 900, "bottom battle tab"),
-    "legion_tab": Action(367, 900, "bottom legion tab"),
-    "journey_tab": Action(404, 900, "bottom journey tab"),
-    "base_tab": Action(312, 900, "bottom base tab"),
-    "base_back": Action(38, 79, "return from base to home"),
-    "training_hall": Action(164, 425, "base training hall entry"),
-    "cafeteria": Action(355, 393, "base cafeteria entry"),
-    "cafeteria_claim": Action(254, 912, "cafeteria one-click claim"),
-    "cafeteria_back": Action(89, 910, "return from cafeteria to base"),
-    "training_reward_dismiss": Action(250, 575, "dismiss training-hall reward popup"),
-    "battle_reward_dismiss": Action(250, 755, "dismiss battle reward popup"),
-    "global_rescue_challenge": Action(358, 613, "global rescue challenge"),
-    "global_rescue_free": Action(82, 277, "global rescue free reward"),
-    "global_expedition_challenge": Action(322, 746, "Global Expedition card challenge in the training-hall list"),
-    "global_expedition_free": Action(80, 290, "Global Expedition left-side free reward button"),
-    "global_expedition_back": Action(85, 908, "return from Global Expedition to the training hall"),
-    "abyss_entry": Action(322, 315, "Deep Abyss challenge entry in the training-hall list"),
-    "abyss_challenge": Action(330, 842, "Deep Abyss challenge button"),
-    "abyss_monster_info_confirm": Action(246, 751, "continue past the Deep Abyss monster-info popup"),
-    "abyss_skill_select_confirm": Action(246, 751, "continue past the Deep Abyss skill-selection popup"),
-    "abyss_pause": Action(82, 68, "pause button in Deep Abyss combat"),
-    "abyss_pause_exit": Action(160, 787, "exit button in the Deep Abyss pause popup"),
-    "abyss_fail_return": Action(254, 772, "return button in the Deep Abyss failure popup"),
-    "abyss_sweep": Action(178, 842, "Deep Abyss sweep button consuming a challenge attempt"),
-    "abyss_back": Action(88, 908, "bottom-left return button on the Deep Abyss page"),
-    "terminal_crisis_challenge": Action(323, 339, "terminal crisis challenge"),
-    "terminal_crisis_sweep": Action(165, 840, "terminal crisis free sweep"),
-    "terminal_crisis_confirm": Action(320, 579, "confirm terminal crisis sweep"),
-    "training_hall_scroll_area": Action(252, 500, "training hall scrollable list center"),
-    "training_hall_drag_start": Action(252, 700, "training hall list lower drag point"),
-    "training_hall_drag_end": Action(252, 220, "training hall list upper drag point"),
-    "training_hall_back": Action(85, 908, "return from training hall to base"),
-    "battle_challenge": Action(322, 505, "battlefield contest challenge"),
-    "battle_modal_challenge": Action(355, 845, "battlefield contest lower challenge"),
-    "battle_castle": Action(128, 805, "battlefield contest lower-left castle"),
-    "battle_modal_drag_start": Action(250, 580, "battlefield contest list lower drag point"),
-    "battle_modal_drag_end": Action(250, 330, "battlefield contest list upper drag point"),
-    "battle_sweep_last": Action(375, 578, "last battlefield contest sweep"),
-    "battle_modal_close": Action(425, 258, "close battlefield contest modal"),
-    "battle_page_back": Action(84, 875, "return from battlefield contest to training hall"),
-    "element_challenge": Action(322, 835, "element trial challenge"),
-    "core_trial": Action(255, 380, "core trial entry"),
-    "idle_button": Action(76, 225, "core trial idle button"),
-    "idle_claim": Action(254, 635, "claim idle reward popup"),
-    "idle_cancel": Action(420, 270, "close idle reward popup"),
-    "core_sweep": Action(254, 565, "core trial sweep"),
-    "core_sweep_ten": Action(184, 551, "core trial ten-time sweep"),
-    "core_sweep_close": Action(420, 270, "close core trial sweep dialog"),
-    "core_trial_back": Action(85, 908, "return from core trial"),
-    "element_back": Action(85, 908, "return from element trial"),
-    "play_shop": Action(407, 145, "training hall play shop entry"),
-    "play_shop_enhancer": Action(358, 513, "play shop enhancer purchase button"),
-    "play_shop_battle_tab": Action(215, 798, "play shop battlefield contest tab"),
-    "play_shop_battle_drag_start": Action(252, 733, "play shop battlefield list lower drag point inside modal"),
-    "play_shop_battle_drag_end": Action(252, 283, "play shop battlefield list upper drag point"),
-    "play_shop_gun_blueprint": Action(358, 641, "play shop gun blueprint purchase button"),
-    "play_shop_tabs_drag_start": Action(345, 798, "play shop tab strip drag start (right)"),
-    "play_shop_tabs_drag_end": Action(145, 798, "play shop tab strip drag end (left)"),
-    "play_shop_element_tab": Action(280, 798, "play shop element trial tab after left drag"),
-    "play_shop_base_material": Action(358, 644, "play shop base material purchase button"),
-    "play_shop_legion_tab": Action(390, 798, "play shop legion play tab"),
-    "play_shop_skill_manual": Action(358, 500, "play shop random skill manual purchase button"),
-    "play_shop_max": Action(345, 566, "play shop maximum quantity button"),
-    "play_shop_buy": Action(252, 616, "play shop purchase confirmation button"),
-    "play_shop_reward_dismiss": Action(250, 633, "dismiss play shop reward popup"),
-    "play_shop_modal_close": Action(401, 350, "close play shop purchase modal"),
-    "play_shop_close": Action(426, 214, "close play shop"),
-    "journey_gold_claim": Action(229, 684, "visible journey gold resource bubble"),
-    "journey_wood_claim": Action(229, 544, "visible journey wood resource bubble"),
-    "journey_purifier_entry": Action(78, 674, "Journey purifier entry"),
-    "journey_purifier_recruit": Action(254, 716, "free one-tap purifier recruit button"),
-    "journey_purifier_claim": Action(300, 748, "top-left free purifier reward"),
-    "legion_journey_base_entry": Action(105, 790, "Journey map base building entry, not the bottom base tab"),
-    "legion_journey_claim_first": Action(405, 276, "first expedition gift claim"),
-    "legion_journey_reward_dismiss": Action(250, 800, "dismiss expedition reward popup"),
-    "legion_journey_go": Action(405, 196, "expedition gifts top go button"),
-    "legion_journey_sweep_tab": Action(229, 770, "search dialog sweep tab"),
-    "legion_journey_sweep": Action(254, 719, "expedition sweep consuming 40 energy"),
-    "legion_journey_search_close": Action(417, 250, "close expedition search dialog"),
-    "legion_journey_gifts": Action(343, 257, "legion expedition gifts entry"),
-    "legion_journey_entry": Action(407, 768, "legion hub expedition entry"),
-    "legion_daily_cut": Action(282, 548, "legion daily-cut entry"),
-    "legion_cut_once": Action(254, 797, "free daily-cut button before it becomes a diamond cost"),
-    "legion_foreign_challenge": Action(121, 356, "legion foreign challenge entry"),
-    "legion_sweep": Action(200, 909, "foreign challenge free sweep button"),
-    "legion_sweep_cancel": Action(187, 579, "foreign challenge sweep cancellation"),
-    "legion_sweep_confirm": Action(321, 579, "foreign challenge free sweep confirmation"),
-    "legion_reward_left": Action(82, 116, "left reward tab inside foreign challenge"),
-    "legion_reward_claim_top": Action(356, 302, "top visible legion reward claim button"),
-    "legion_reward_claim_row1": Action(356, 270, "visible legion reward claim row 1"),
-    "legion_reward_claim_row2": Action(356, 359, "visible legion reward claim row 2"),
-    "legion_reward_claim_row3": Action(356, 448, "visible legion reward claim row 3"),
-    "legion_reward_claim_row4": Action(356, 537, "visible legion reward claim row 4"),
-    "legion_reward_claim_row5": Action(356, 626, "visible legion reward claim row 5"),
-    "legion_reward_claim_row6": Action(356, 715, "visible legion reward claim row 6"),
-    "legion_personal_reward_tab": Action(218, 793, "personal reward tab inside foreign challenge rewards"),
-    "legion_personal_reward_claim_top": Action(356, 302, "first visible personal legion reward claim"),
-    "legion_reward_panel_close": Action(427, 214, "close legion reward panel"),
-    "legion_foreign_challenge_back": Action(86, 909, "return from foreign challenge to legion"),
-    "legion_reward_popup_dismiss": Action(250, 600, "dismiss legion reward popup"),
-    "legion_modal_close": Action(425, 228, "close legion inner modal"),
-    "legion_shop": Action(355, 421, "legion shop entry on legion hub"),
-    "legion_shop_drag_start": Action(252, 760, "legion shop list lower drag point"),
-    "legion_shop_drag_end": Action(252, 120, "legion shop list upper drag point"),
-    "legion_shop_gun_blueprint": Action(356, 436, "legion shop gun blueprint purchase button"),
-    "legion_shop_base_powder": Action(356, 581, "legion shop base powder purchase button"),
-    "legion_shop_enhancer": Action(356, 726, "legion shop enhancer purchase button"),
-    "legion_shop_max": Action(345, 566, "legion shop maximum quantity button"),
-    "legion_shop_buy": Action(252, 614, "legion shop purchase confirmation button"),
-    "legion_shop_reward_dismiss": Action(250, 600, "dismiss legion shop reward popup"),
-    "legion_shop_modal_close": Action(401, 350, "close legion shop purchase modal"),
-    "legion_shop_close": Action(426, 214, "close legion shop"),
-    "shop_tab": Action(84, 885, "bottom-left shop tab"),
-    "shop_resource_tab": Action(105, 849, "shop resource tab"),
-    "shop_resource_drag_start": Action(252, 760, "shop resource page lower drag point"),
-    "shop_resource_drag_end": Action(252, 120, "shop resource page upper drag point"),
-    "shop_resource_gold600_free": Action(255, 605, "shop resource gold x600 direct free"),
-    "shop_special_pack_tab": Action(405, 849, "shop special-pack tab"),
-    "shop_gold_free": Action(253, 413, "shop special-pack direct free gold"),
-    "back_top_left": Action(38, 79, "top-left back button"),
-    "back_bottom_left": Action(84, 914, "bottom-left page back button"),
-    "close_top_right": Action(468, 75, "top-right close button"),
-}
+def _default_coordinates_path() -> Path:
+    """开发时读取仓库数据；PyInstaller 单文件版从解包目录读取随包默认值。"""
+    bundle_root = getattr(sys, "_MEIPASS", None)
+    if bundle_root:
+        return Path(bundle_root) / "data" / "coordinates.json"
+    return Path(__file__).resolve().parents[1] / "data" / "coordinates.json"
+
+
+def _read_coordinate_document(path: Path) -> dict:
+    try:
+        document = json.loads(path.read_text(encoding="utf-8"))
+    except OSError as exc:
+        raise ValueError(f"无法读取坐标配置 {path}：{exc}") from exc
+    except json.JSONDecodeError as exc:
+        raise ValueError(f"坐标配置 {path} 不是有效 JSON：{exc}") from exc
+    if (
+        not isinstance(document, dict)
+        or type(document.get("schema_version")) is not int
+        or document["schema_version"] != 1
+    ):
+        raise ValueError(f"坐标配置 {path} 的 schema_version 必须为 1")
+    if not isinstance(document.get("actions"), dict):
+        raise ValueError(f"坐标配置 {path} 缺少 actions 对象")
+    return document
+
+
+def _coordinate_size(document: dict, path: Path) -> tuple[int, int]:
+    size = document.get("base_size")
+    if not isinstance(size, dict):
+        raise ValueError(f"坐标配置 {path} 缺少 base_size")
+    width, height = size.get("width"), size.get("height")
+    if type(width) is not int or type(height) is not int or width < 1 or height < 1:
+        raise ValueError(f"坐标配置 {path} 的 base_size 必须是正整数")
+    return width, height
+
+
+def _validated_action(
+    name: str,
+    raw: object,
+    size: tuple[int, int],
+    default: Action | None = None,
+) -> Action:
+    if not isinstance(raw, dict):
+        raise ValueError(f"动作 {name!r} 必须是对象")
+    x, y = raw.get("x"), raw.get("y")
+    width, height = size
+    if type(x) is not int or type(y) is not int or not (0 <= x < width and 0 <= y < height):
+        raise ValueError(f"动作 {name!r} 的 x/y 必须是窗口范围内的整数坐标")
+    description = raw.get("description", default.desc if default else name)
+    if not isinstance(description, str):
+        raise ValueError(f"动作 {name!r} 的 description 必须是字符串")
+    enabled = raw.get("enabled", default.enabled if default else True)
+    if type(enabled) is not bool:
+        raise ValueError(f"动作 {name!r} 的 enabled 必须是布尔值")
+    position = raw.get("position", default.position if default else None)
+    if position is not None and (type(position) is not int or position < 1):
+        raise ValueError(f"动作 {name!r} 的 position 必须是正整数或 null")
+    position_note = raw.get("position_note", default.position_note if default else None)
+    status_note = raw.get("status_note", default.status_note if default else None)
+    if position_note is not None and not isinstance(position_note, str):
+        raise ValueError(f"动作 {name!r} 的 position_note 必须是字符串或 null")
+    if status_note is not None and not isinstance(status_note, str):
+        raise ValueError(f"动作 {name!r} 的 status_note 必须是字符串或 null")
+    return Action(x, y, description, enabled, position, position_note, status_note)
+
+
+def load_actions(config_path: str | Path | None = None) -> Dict[str, Action]:
+    """加载随包完整坐标，并叠加可选 JSON；外部文件损坏时立即报错，避免误点旧坐标。"""
+    defaults_path = _default_coordinates_path()
+    defaults = _read_coordinate_document(defaults_path)
+    base_size = _coordinate_size(defaults, defaults_path)
+    if defaults.get("coordinate_space") != "game-window-pixels":
+        raise ValueError(f"坐标配置 {defaults_path} 的 coordinate_space 不受支持")
+
+    actions = {
+        name: _validated_action(name, raw, base_size)
+        for name, raw in defaults["actions"].items()
+    }
+    configured_path = config_path or os.environ.get("ZOMBIE_COORDINATES_FILE")
+    if configured_path:
+        override_path = Path(configured_path)
+        if override_path.resolve() != defaults_path.resolve():
+            override = _read_coordinate_document(override_path)
+            if "base_size" in override and _coordinate_size(override, override_path) != base_size:
+                raise ValueError(f"坐标配置 {override_path} 的 base_size 与内置坐标不匹配")
+            if "coordinate_space" in override and override["coordinate_space"] != "game-window-pixels":
+                raise ValueError(f"坐标配置 {override_path} 的 coordinate_space 不受支持")
+            for name, raw in override["actions"].items():
+                if name not in actions:
+                    raise ValueError(f"坐标配置 {override_path} 包含未知动作 ID：{name}")
+                actions[name] = _validated_action(name, raw, base_size, actions[name])
+    return actions
+
+
+# 动作 ID 是稳定的字符串键；坐标配置可由本地文件覆盖，无需重新打包 worker。
+ACTIONS: Dict[str, Action] = load_actions()
 
 REWARD_ACTION_NAMES = frozenset({
     "patrol_claim", "quick_patrol", "ad_close_top", "ad_close_lower",
-    "calendar_gift", "mail_claim_all", "welfare_entry", "pass_free_claim",
+    "calendar_gift", "mail_claim_all", "welfare_entry", "pass_free_claim", "card_sea_claim",
     "work_plan_sign", "cafeteria_claim", "global_rescue_free", "global_expedition_free",
     "terminal_crisis_confirm", "abyss_sweep", "battle_sweep_last", "idle_claim",
     "core_sweep_ten", "play_shop_buy", "journey_gold_claim",

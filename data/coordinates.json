@@ -1,0 +1,927 @@
+{
+  "schema_version": 1,
+  "coordinate_space": "game-window-pixels",
+  "base_size": {
+    "width": 508,
+    "height": 949
+  },
+  "actions": {
+    "abyss_back": {
+      "x": 88,
+      "y": 908,
+      "description": "bottom-left return button on the Deep Abyss page"
+    },
+    "abyss_challenge": {
+      "x": 330,
+      "y": 842,
+      "description": "Deep Abyss challenge button"
+    },
+    "abyss_entry": {
+      "x": 322,
+      "y": 315,
+      "description": "Deep Abyss challenge entry in the training-hall list"
+    },
+    "abyss_fail_return": {
+      "x": 254,
+      "y": 772,
+      "description": "return button in the Deep Abyss failure popup"
+    },
+    "abyss_monster_info_confirm": {
+      "x": 246,
+      "y": 751,
+      "description": "continue past the Deep Abyss monster-info popup"
+    },
+    "abyss_pause": {
+      "x": 82,
+      "y": 68,
+      "description": "pause button in Deep Abyss combat"
+    },
+    "abyss_pause_exit": {
+      "x": 160,
+      "y": 787,
+      "description": "exit button in the Deep Abyss pause popup"
+    },
+    "abyss_skill_select_confirm": {
+      "x": 246,
+      "y": 751,
+      "description": "continue past the Deep Abyss skill-selection popup"
+    },
+    "abyss_sweep": {
+      "x": 178,
+      "y": 842,
+      "description": "Deep Abyss sweep button consuming a challenge attempt"
+    },
+    "ad_close_lower": {
+      "x": 468,
+      "y": 578,
+      "description": "lower floating ad/card close"
+    },
+    "ad_close_top": {
+      "x": 468,
+      "y": 75,
+      "description": "top-right ad close"
+    },
+    "armed_arsenal_claim": {
+      "x": 122,
+      "y": 823,
+      "description": "Armed Descent arsenal one-click claim"
+    },
+    "armed_arsenal_tab": {
+      "x": 417,
+      "y": 909,
+      "description": "Armed Descent arsenal tab"
+    },
+    "armed_descent_entry": {
+      "x": 77,
+      "y": 169,
+      "description": "Armed Descent home entry",
+      "position": 1,
+      "position_note": "用户指定为第1位，坐标设为 (77,169)。"
+    },
+    "armed_free_draw_ad": {
+      "x": 152,
+      "y": 823,
+      "description": "Armed Descent once-daily free ad draw"
+    },
+    "armed_skip_animation": {
+      "x": 321,
+      "y": 787,
+      "description": "Armed Descent skip-animation checkbox"
+    },
+    "armed_task_claim_first": {
+      "x": 355,
+      "y": 311,
+      "description": "Armed Descent current first claim row"
+    },
+    "armed_tasks": {
+      "x": 80,
+      "y": 195,
+      "description": "Armed Descent task list entry"
+    },
+    "armed_tasks_close": {
+      "x": 417,
+      "y": 221,
+      "description": "Armed Descent task modal close"
+    },
+    "back_bottom_left": {
+      "x": 84,
+      "y": 914,
+      "description": "bottom-left page back button"
+    },
+    "back_top_left": {
+      "x": 38,
+      "y": 79,
+      "description": "top-left back button"
+    },
+    "base_back": {
+      "x": 38,
+      "y": 79,
+      "description": "return from base to home"
+    },
+    "base_tab": {
+      "x": 312,
+      "y": 900,
+      "description": "bottom base tab"
+    },
+    "battle_castle": {
+      "x": 128,
+      "y": 805,
+      "description": "battlefield contest lower-left castle"
+    },
+    "battle_challenge": {
+      "x": 322,
+      "y": 505,
+      "description": "battlefield contest challenge"
+    },
+    "battle_modal_challenge": {
+      "x": 355,
+      "y": 845,
+      "description": "battlefield contest lower challenge"
+    },
+    "battle_modal_close": {
+      "x": 425,
+      "y": 258,
+      "description": "close battlefield contest modal"
+    },
+    "battle_modal_drag_end": {
+      "x": 250,
+      "y": 330,
+      "description": "battlefield contest list upper drag point"
+    },
+    "battle_modal_drag_start": {
+      "x": 250,
+      "y": 580,
+      "description": "battlefield contest list lower drag point"
+    },
+    "battle_page_back": {
+      "x": 84,
+      "y": 875,
+      "description": "return from battlefield contest to training hall"
+    },
+    "battle_reward_dismiss": {
+      "x": 250,
+      "y": 755,
+      "description": "dismiss battle reward popup"
+    },
+    "battle_sweep_last": {
+      "x": 375,
+      "y": 578,
+      "description": "last battlefield contest sweep"
+    },
+    "battle_tab": {
+      "x": 250,
+      "y": 900,
+      "description": "bottom battle tab"
+    },
+    "cafeteria": {
+      "x": 355,
+      "y": 393,
+      "description": "base cafeteria entry"
+    },
+    "cafeteria_back": {
+      "x": 89,
+      "y": 910,
+      "description": "return from cafeteria to base"
+    },
+    "cafeteria_claim": {
+      "x": 254,
+      "y": 912,
+      "description": "cafeteria one-click claim"
+    },
+    "calendar_close": {
+      "x": 423,
+      "y": 202,
+      "description": "calendar weekly/activity page close button"
+    },
+    "calendar_gift": {
+      "x": 340,
+      "y": 270,
+      "description": "calendar visible gift"
+    },
+    "calendar_top": {
+      "x": 318,
+      "y": 119,
+      "description": "top calendar entry on home"
+    },
+    "close_top_right": {
+      "x": 468,
+      "y": 75,
+      "description": "top-right close button"
+    },
+    "core_sweep": {
+      "x": 254,
+      "y": 565,
+      "description": "core trial sweep"
+    },
+    "core_sweep_close": {
+      "x": 420,
+      "y": 270,
+      "description": "close core trial sweep dialog"
+    },
+    "core_sweep_ten": {
+      "x": 184,
+      "y": 551,
+      "description": "core trial ten-time sweep"
+    },
+    "core_trial": {
+      "x": 255,
+      "y": 380,
+      "description": "core trial entry"
+    },
+    "core_trial_back": {
+      "x": 85,
+      "y": 908,
+      "description": "return from core trial"
+    },
+    "element_back": {
+      "x": 85,
+      "y": 908,
+      "description": "return from element trial"
+    },
+    "element_challenge": {
+      "x": 322,
+      "y": 835,
+      "description": "element trial challenge"
+    },
+    "global_expedition_back": {
+      "x": 85,
+      "y": 908,
+      "description": "return from Global Expedition to the training hall"
+    },
+    "global_expedition_challenge": {
+      "x": 322,
+      "y": 746,
+      "description": "Global Expedition card challenge in the training-hall list"
+    },
+    "global_expedition_free": {
+      "x": 80,
+      "y": 290,
+      "description": "Global Expedition left-side free reward button"
+    },
+    "global_rescue_challenge": {
+      "x": 358,
+      "y": 613,
+      "description": "global rescue challenge"
+    },
+    "global_rescue_free": {
+      "x": 82,
+      "y": 277,
+      "description": "global rescue free reward"
+    },
+    "idle_button": {
+      "x": 76,
+      "y": 225,
+      "description": "core trial idle button"
+    },
+    "idle_cancel": {
+      "x": 420,
+      "y": 270,
+      "description": "close idle reward popup"
+    },
+    "idle_claim": {
+      "x": 254,
+      "y": 635,
+      "description": "claim idle reward popup"
+    },
+    "journey_gold_claim": {
+      "x": 229,
+      "y": 684,
+      "description": "visible journey gold resource bubble"
+    },
+    "journey_purifier_claim": {
+      "x": 300,
+      "y": 748,
+      "description": "top-left free purifier reward"
+    },
+    "journey_purifier_entry": {
+      "x": 78,
+      "y": 674,
+      "description": "Journey purifier entry"
+    },
+    "journey_purifier_recruit": {
+      "x": 254,
+      "y": 716,
+      "description": "free one-tap purifier recruit button"
+    },
+    "journey_tab": {
+      "x": 404,
+      "y": 900,
+      "description": "bottom journey tab"
+    },
+    "journey_wood_claim": {
+      "x": 229,
+      "y": 544,
+      "description": "visible journey wood resource bubble"
+    },
+    "legion_cut_once": {
+      "x": 254,
+      "y": 797,
+      "description": "free daily-cut button before it becomes a diamond cost"
+    },
+    "legion_daily_cut": {
+      "x": 282,
+      "y": 548,
+      "description": "legion daily-cut entry"
+    },
+    "legion_foreign_challenge": {
+      "x": 121,
+      "y": 356,
+      "description": "legion foreign challenge entry"
+    },
+    "legion_foreign_challenge_back": {
+      "x": 86,
+      "y": 909,
+      "description": "return from foreign challenge to legion"
+    },
+    "legion_journey_base_entry": {
+      "x": 105,
+      "y": 790,
+      "description": "Journey map base building entry, not the bottom base tab"
+    },
+    "legion_journey_claim_first": {
+      "x": 405,
+      "y": 276,
+      "description": "first expedition gift claim"
+    },
+    "legion_journey_entry": {
+      "x": 407,
+      "y": 768,
+      "description": "legion hub expedition entry"
+    },
+    "legion_journey_gifts": {
+      "x": 343,
+      "y": 257,
+      "description": "legion expedition gifts entry"
+    },
+    "legion_journey_go": {
+      "x": 405,
+      "y": 196,
+      "description": "expedition gifts top go button"
+    },
+    "legion_journey_reward_dismiss": {
+      "x": 250,
+      "y": 800,
+      "description": "dismiss expedition reward popup"
+    },
+    "legion_journey_search_close": {
+      "x": 417,
+      "y": 250,
+      "description": "close expedition search dialog"
+    },
+    "legion_journey_sweep": {
+      "x": 254,
+      "y": 719,
+      "description": "expedition sweep consuming 40 energy"
+    },
+    "legion_journey_sweep_tab": {
+      "x": 229,
+      "y": 770,
+      "description": "search dialog sweep tab"
+    },
+    "legion_modal_close": {
+      "x": 425,
+      "y": 228,
+      "description": "close legion inner modal"
+    },
+    "legion_personal_reward_claim_top": {
+      "x": 356,
+      "y": 302,
+      "description": "first visible personal legion reward claim"
+    },
+    "legion_personal_reward_tab": {
+      "x": 218,
+      "y": 793,
+      "description": "personal reward tab inside foreign challenge rewards"
+    },
+    "legion_reward_claim_row1": {
+      "x": 356,
+      "y": 270,
+      "description": "visible legion reward claim row 1"
+    },
+    "legion_reward_claim_row2": {
+      "x": 356,
+      "y": 359,
+      "description": "visible legion reward claim row 2"
+    },
+    "legion_reward_claim_row3": {
+      "x": 356,
+      "y": 448,
+      "description": "visible legion reward claim row 3"
+    },
+    "legion_reward_claim_row4": {
+      "x": 356,
+      "y": 537,
+      "description": "visible legion reward claim row 4"
+    },
+    "legion_reward_claim_row5": {
+      "x": 356,
+      "y": 626,
+      "description": "visible legion reward claim row 5"
+    },
+    "legion_reward_claim_row6": {
+      "x": 356,
+      "y": 715,
+      "description": "visible legion reward claim row 6"
+    },
+    "legion_reward_claim_top": {
+      "x": 356,
+      "y": 302,
+      "description": "top visible legion reward claim button"
+    },
+    "legion_reward_left": {
+      "x": 82,
+      "y": 116,
+      "description": "left reward tab inside foreign challenge"
+    },
+    "legion_reward_panel_close": {
+      "x": 427,
+      "y": 214,
+      "description": "close legion reward panel"
+    },
+    "legion_reward_popup_dismiss": {
+      "x": 250,
+      "y": 600,
+      "description": "dismiss legion reward popup"
+    },
+    "legion_shop": {
+      "x": 355,
+      "y": 421,
+      "description": "legion shop entry on legion hub"
+    },
+    "legion_shop_base_powder": {
+      "x": 356,
+      "y": 581,
+      "description": "legion shop base powder purchase button"
+    },
+    "legion_shop_buy": {
+      "x": 252,
+      "y": 614,
+      "description": "legion shop purchase confirmation button"
+    },
+    "legion_shop_close": {
+      "x": 426,
+      "y": 214,
+      "description": "close legion shop"
+    },
+    "legion_shop_drag_end": {
+      "x": 252,
+      "y": 120,
+      "description": "legion shop list upper drag point"
+    },
+    "legion_shop_drag_start": {
+      "x": 252,
+      "y": 760,
+      "description": "legion shop list lower drag point"
+    },
+    "legion_shop_enhancer": {
+      "x": 356,
+      "y": 726,
+      "description": "legion shop enhancer purchase button"
+    },
+    "legion_shop_gun_blueprint": {
+      "x": 356,
+      "y": 436,
+      "description": "legion shop gun blueprint purchase button"
+    },
+    "legion_shop_max": {
+      "x": 345,
+      "y": 566,
+      "description": "legion shop maximum quantity button"
+    },
+    "legion_shop_modal_close": {
+      "x": 401,
+      "y": 350,
+      "description": "close legion shop purchase modal"
+    },
+    "legion_shop_reward_dismiss": {
+      "x": 250,
+      "y": 600,
+      "description": "dismiss legion shop reward popup"
+    },
+    "legion_sweep": {
+      "x": 200,
+      "y": 909,
+      "description": "foreign challenge free sweep button"
+    },
+    "legion_sweep_cancel": {
+      "x": 187,
+      "y": 579,
+      "description": "foreign challenge sweep cancellation"
+    },
+    "legion_sweep_confirm": {
+      "x": 321,
+      "y": 579,
+      "description": "foreign challenge free sweep confirmation"
+    },
+    "legion_tab": {
+      "x": 367,
+      "y": 900,
+      "description": "bottom legion tab"
+    },
+    "mail_claim_all": {
+      "x": 252,
+      "y": 720,
+      "description": "mail one-click claim button"
+    },
+    "mail_close": {
+      "x": 425,
+      "y": 226,
+      "description": "mail page close button"
+    },
+    "mail_entry": {
+      "x": 390,
+      "y": 211,
+      "description": "mail entry after opening the top-right menu"
+    },
+    "mail_menu_dismiss": {
+      "x": 250,
+      "y": 450,
+      "description": "safe home-center tap to dismiss the top-right menu"
+    },
+    "mail_reward_popup_dismiss": {
+      "x": 250,
+      "y": 315,
+      "description": "dismiss mail reward popup or safely tap mail header"
+    },
+    "mechanical_shock_entry": {
+      "x": 77,
+      "y": 292,
+      "description": "Mechanical Shock home entry",
+      "enabled": true,
+      "position": 3,
+      "position_note": "第三个位置为 y=292，已验证"
+    },
+    "mechanical_shock_mech_fight_claim": {
+      "x": 123,
+      "y": 824,
+      "description": "Mechanical Shock mech-fight one-click claim"
+    },
+    "mechanical_shock_mech_fight_reward_dismiss": {
+      "x": 250,
+      "y": 850,
+      "description": "dismiss Mechanical Shock mech-fight reward popup"
+    },
+    "mechanical_shock_mech_fight_tab": {
+      "x": 418,
+      "y": 908,
+      "description": "Mechanical Shock mech-fight tab"
+    },
+    "mechanical_shock_skip_animation": {
+      "x": 322,
+      "y": 787,
+      "description": "Mechanical Shock skip-animation checkbox"
+    },
+    "mechanical_shock_task_claim_first": {
+      "x": 354,
+      "y": 311,
+      "description": "Mechanical Shock current first claim row"
+    },
+    "mechanical_shock_tasks": {
+      "x": 80,
+      "y": 197,
+      "description": "Mechanical Shock task list entry"
+    },
+    "mechanical_shock_tasks_close": {
+      "x": 418,
+      "y": 221,
+      "description": "Mechanical Shock task modal close"
+    },
+    "mimic_card_library_entry": {
+      "x": 77,
+      "y": 292,
+      "description": "Mimic card library home entry",
+      "position": 3,
+      "position_note": "第三个位置为 y=292，已验证"
+    },
+    "mimic_free_draw": {
+      "x": 151,
+      "y": 850,
+      "description": "Mimic card library once-daily free draw"
+    },
+    "mimic_rewards_claim": {
+      "x": 124,
+      "y": 824,
+      "description": "Mimic card library free one-click reward claim"
+    },
+    "mimic_rewards_entry": {
+      "x": 417,
+      "y": 129,
+      "description": "Mimic card library top-right red-dot rewards entry"
+    },
+    "mimic_skip_animation": {
+      "x": 147,
+      "y": 915,
+      "description": "Mimic card library skip-animation checkbox"
+    },
+    "mimic_task_claim_first": {
+      "x": 355,
+      "y": 311,
+      "description": "Mimic card library current first claim row"
+    },
+    "mimic_tasks": {
+      "x": 80,
+      "y": 193,
+      "description": "Mimic card library task list entry"
+    },
+    "mimic_tasks_close": {
+      "x": 417,
+      "y": 221,
+      "description": "Mimic card library task modal close"
+    },
+    "card_sea_tab": {
+      "x": 418,
+      "y": 909,
+      "description": "battle pass card sea tab"
+    },
+    "card_sea_claim": {
+      "x": 123,
+      "y": 823,
+      "description": "card sea free one-click claim"
+    },
+    "card_sea_reward_dismiss": {
+      "x": 45,
+      "y": 810,
+      "description": "card sea left margin reward dismissal; not live verified"
+    },
+    "pass_entry": {
+      "x": 430,
+      "y": 332,
+      "description": "right-side battle pass entry on home"
+    },
+    "pass_free_claim": {
+      "x": 112,
+      "y": 837,
+      "description": "battle pass free one-click claim"
+    },
+    "patrol_claim": {
+      "x": 347,
+      "y": 696,
+      "description": "patrol income claim"
+    },
+    "patrol_close": {
+      "x": 422,
+      "y": 237,
+      "description": "close patrol panel"
+    },
+    "patrol_truck": {
+      "x": 82,
+      "y": 738,
+      "description": "home patrol truck"
+    },
+    "play_shop": {
+      "x": 407,
+      "y": 145,
+      "description": "training hall play shop entry"
+    },
+    "play_shop_base_material": {
+      "x": 358,
+      "y": 644,
+      "description": "play shop base material purchase button"
+    },
+    "play_shop_battle_drag_end": {
+      "x": 252,
+      "y": 283,
+      "description": "play shop battlefield list upper drag point"
+    },
+    "play_shop_battle_drag_start": {
+      "x": 252,
+      "y": 733,
+      "description": "play shop battlefield list lower drag point inside modal"
+    },
+    "play_shop_battle_tab": {
+      "x": 215,
+      "y": 798,
+      "description": "play shop battlefield contest tab"
+    },
+    "play_shop_buy": {
+      "x": 252,
+      "y": 616,
+      "description": "play shop purchase confirmation button"
+    },
+    "play_shop_close": {
+      "x": 426,
+      "y": 214,
+      "description": "close play shop"
+    },
+    "play_shop_element_tab": {
+      "x": 280,
+      "y": 798,
+      "description": "play shop element trial tab after left drag"
+    },
+    "play_shop_enhancer": {
+      "x": 358,
+      "y": 513,
+      "description": "play shop enhancer purchase button"
+    },
+    "play_shop_gun_blueprint": {
+      "x": 358,
+      "y": 641,
+      "description": "play shop gun blueprint purchase button"
+    },
+    "play_shop_legion_tab": {
+      "x": 390,
+      "y": 798,
+      "description": "play shop legion play tab"
+    },
+    "play_shop_max": {
+      "x": 345,
+      "y": 566,
+      "description": "play shop maximum quantity button"
+    },
+    "play_shop_modal_close": {
+      "x": 401,
+      "y": 350,
+      "description": "close play shop purchase modal"
+    },
+    "play_shop_reward_dismiss": {
+      "x": 250,
+      "y": 633,
+      "description": "dismiss play shop reward popup"
+    },
+    "play_shop_skill_manual": {
+      "x": 358,
+      "y": 500,
+      "description": "play shop random skill manual purchase button"
+    },
+    "play_shop_tabs_drag_end": {
+      "x": 145,
+      "y": 798,
+      "description": "play shop tab strip drag end (left)"
+    },
+    "play_shop_tabs_drag_start": {
+      "x": 345,
+      "y": 798,
+      "description": "play shop tab strip drag start (right)"
+    },
+    "quick_patrol": {
+      "x": 143,
+      "y": 697,
+      "description": "quick patrol/ad patrol button"
+    },
+    "quick_patrol_icon": {
+      "x": 120,
+      "y": 696,
+      "description": "quick patrol left icon/video area"
+    },
+    "reward_dismiss": {
+      "x": 250,
+      "y": 810,
+      "description": "dismiss reward popup"
+    },
+    "right_menu": {
+      "x": 428,
+      "y": 162,
+      "description": "home right-side hamburger expandable menu"
+    },
+    "shop_gold_free": {
+      "x": 253,
+      "y": 413,
+      "description": "shop special-pack direct free gold"
+    },
+    "shop_resource_drag_end": {
+      "x": 252,
+      "y": 120,
+      "description": "shop resource page upper drag point"
+    },
+    "shop_resource_drag_start": {
+      "x": 252,
+      "y": 760,
+      "description": "shop resource page lower drag point"
+    },
+    "shop_resource_gold600_free": {
+      "x": 255,
+      "y": 605,
+      "description": "shop resource gold x600 direct free"
+    },
+    "shop_resource_tab": {
+      "x": 105,
+      "y": 849,
+      "description": "shop resource tab"
+    },
+    "shop_special_pack_tab": {
+      "x": 405,
+      "y": 849,
+      "description": "shop special-pack tab"
+    },
+    "shop_tab": {
+      "x": 84,
+      "y": 885,
+      "description": "bottom-left shop tab"
+    },
+    "terminal_crisis_challenge": {
+      "x": 323,
+      "y": 339,
+      "description": "terminal crisis challenge"
+    },
+    "terminal_crisis_confirm": {
+      "x": 320,
+      "y": 579,
+      "description": "confirm terminal crisis sweep"
+    },
+    "terminal_crisis_sweep": {
+      "x": 165,
+      "y": 840,
+      "description": "terminal crisis free sweep"
+    },
+    "training_hall": {
+      "x": 164,
+      "y": 425,
+      "description": "base training hall entry"
+    },
+    "training_hall_back": {
+      "x": 85,
+      "y": 908,
+      "description": "return from training hall to base"
+    },
+    "training_hall_drag_end": {
+      "x": 252,
+      "y": 220,
+      "description": "training hall list upper drag point"
+    },
+    "training_hall_drag_start": {
+      "x": 252,
+      "y": 700,
+      "description": "training hall list lower drag point"
+    },
+    "training_hall_scroll_area": {
+      "x": 252,
+      "y": 500,
+      "description": "training hall scrollable list center"
+    },
+    "training_reward_dismiss": {
+      "x": 250,
+      "y": 575,
+      "description": "dismiss training-hall reward popup"
+    },
+    "welfare_entry": {
+      "x": 448,
+      "y": 370,
+      "description": "welfare entry after scrolling the right-side menu"
+    },
+    "welfare_menu_drag_end": {
+      "x": 448,
+      "y": 160,
+      "description": "right-side menu drag end to reveal welfare"
+    },
+    "welfare_menu_drag_start": {
+      "x": 448,
+      "y": 390,
+      "description": "right-side menu drag start below welfare"
+    },
+    "welfare_reward_popup_dismiss": {
+      "x": 250,
+      "y": 600,
+      "description": "dismiss the seven-day welfare free-reward popup"
+    },
+    "work_plan_sign": {
+      "x": 387,
+      "y": 844,
+      "description": "work-plan day-6 free sign-in button"
+    },
+    "work_plan_sign_day1": {
+      "x": 387,
+      "y": 335,
+      "description": "work-plan day-1 free sign-in row"
+    },
+    "work_plan_sign_day2": {
+      "x": 387,
+      "y": 435,
+      "description": "work-plan day-2 free sign-in row"
+    },
+    "work_plan_sign_day3": {
+      "x": 387,
+      "y": 535,
+      "description": "work-plan day-3 free sign-in row"
+    },
+    "work_plan_sign_day4": {
+      "x": 387,
+      "y": 635,
+      "description": "work-plan day-4 free sign-in row"
+    },
+    "work_plan_sign_day5": {
+      "x": 387,
+      "y": 735,
+      "description": "work-plan day-5 free sign-in row"
+    },
+    "work_plan_sign_day7": {
+      "x": 387,
+      "y": 834,
+      "description": "周日作战计划滚动后的免费签到按钮，y 坐标上调 10"
+    },
+    "work_plan_sunday_drag_end": {
+      "x": 63,
+      "y": 740,
+      "description": "work-plan Sunday one-row scroll end at the left edge; visually inferred, not live-verified"
+    },
+    "work_plan_sunday_drag_start": {
+      "x": 63,
+      "y": 840,
+      "description": "work-plan Sunday one-row scroll start at the left edge; visually inferred, not live-verified"
+    },
+    "work_plan_tab": {
+      "x": 354,
+      "y": 902,
+      "description": "battle pass work-plan tab"
+    }
+  }
+}

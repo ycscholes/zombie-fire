@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from ..zombie_common import *
 from ..zombie_actions import *
+from ..zombie_waits import load_wait_group
 from .resume import (
     LOCAL_TASK_IDS,
     print_task_selection,
@@ -12,17 +13,7 @@ from .resume import (
     select_task_suffix,
 )
 
-BUSINESS_WAITS = {
-    "abyss_challenge": 3.0,
-    "abyss_entry": 0.5,
-    "abyss_fail_return": 2.0,
-    "battle_challenge": 1.0,
-    "core_trial": 0.5,
-    "global_expedition_challenge": 1.0,
-    "global_rescue_challenge": 1.5,
-    "training_hall": 2.5,
-    "terminal_crisis_confirm": 0.5,
-}
+BUSINESS_WAITS = load_wait_group("base")
 
 
 def _click_action(
@@ -33,7 +24,7 @@ def _click_action(
     *,
     dismiss: bool = False,
     reward: bool = False,
-    post_wait_seconds: float | None = None,
+    business_wait_seconds: float | None = None,
 ) -> str:
     if dismiss:
         backend = perform_dismiss_click(*points[action], args.backend, bounds)
@@ -41,9 +32,9 @@ def _click_action(
         backend = perform_reward_click(*points[action], args.backend, bounds)
     elif action in BOTTOM_TAB_ACTION_NAMES:
         backend = perform_tab_click(*points[action], args.backend, bounds)
-    elif post_wait_seconds is not None:
+    elif business_wait_seconds is not None:
         backend = perform_click(*points[action], args.backend, bounds, wait_after=False)
-        sleep_between(post_wait_seconds + 0.5)
+        sleep_between(business_wait_seconds)
     else:
         backend = perform_action(action, *points[action], args.backend, bounds, BUSINESS_WAITS)
     verb = "dismissed" if dismiss else "clicked"
@@ -63,7 +54,7 @@ def scroll_to_bottom(
     x1, y1 = scale_point(ACTIONS[start_action], bounds)
     x2, y2 = scale_point(ACTIONS[end_action], bounds)
     perform_drag(x1, y1, x2, y2, bounds)
-    sleep_between(1.5)
+    sleep_between(BUSINESS_WAITS["list_scroll"])
 
 
 def _run_deep_abyss_subtask(
@@ -74,7 +65,7 @@ def _run_deep_abyss_subtask(
     """深渊挑战：进入挑战后暂停退出，再尝试两次扫荡并返回训练大厅。"""
     _click_action(args, points, "abyss_entry", bounds)
     _click_action(args, points, "abyss_challenge", bounds)
-    _click_action(args, points, "reward_dismiss", bounds, post_wait_seconds=0.5)
+    _click_action(args, points, "reward_dismiss", bounds, business_wait_seconds=BUSINESS_WAITS["abyss_reward_dismiss"])
     _click_action(args, points, "abyss_pause", bounds)
     _click_action(args, points, "abyss_pause_exit", bounds)
     _click_action(args, points, "abyss_fail_return", bounds)
@@ -116,6 +107,8 @@ def _purchase_play_shop_item(
     print(f"base training hall shop: opened {item_action} via {backend}", flush=True)
     perform_click(*points["play_shop_max"], args.backend, bounds)
     perform_reward_click(*points["play_shop_buy"], args.backend, bounds)
+    if item_action == "play_shop_skill_manual":
+        sleep_between(BUSINESS_WAITS["play_shop_skill_manual"])
     perform_dismiss_click(*points["play_shop_reward_dismiss"], args.backend, bounds)
     perform_click(*points["play_shop_modal_close"], args.backend, bounds)
     print(f"base training hall shop: completed {item_action}", flush=True)
@@ -163,7 +156,7 @@ def command_base_training_hall_shop(args: argparse.Namespace) -> int:
         # 随机技能手册紧接基建耗材购买，并复用同一最大数量购买流程。
         perform_click(*points["play_shop_legion_tab"], args.backend, bounds)
         _purchase_play_shop_item(args, points, "play_shop_skill_manual", bounds)
-    sleep_between(0.5)
+    sleep_between(BUSINESS_WAITS["play_shop_before_close"])
     perform_click(*points["play_shop_close"], args.backend, bounds)
     print(f"base training hall shop complete: attempted {selection.remaining} and closed shop", flush=True)
     return 0
@@ -206,7 +199,7 @@ def _run_terminal_crisis_subtask(
     _click_action(args, points, "terminal_crisis_sweep", bounds)
     _click_action(args, points, "terminal_crisis_confirm", bounds, reward=True)
     _click_action(args, points, "training_reward_dismiss", bounds, dismiss=True)
-    sleep_between(0.5)
+    sleep_between(BUSINESS_WAITS["terminal_crisis_return"])
     _click_action(args, points, "training_hall_back", bounds)
 
 
@@ -449,7 +442,7 @@ def command_base_training_hall(args: argparse.Namespace) -> int:
         shop_args.desktop_task_event = None
         command_base_training_hall_shop(shop_args)
         report_desktop_task(args, "play_shop", "completed")
-    sleep_between(0.5)
+    sleep_between(BUSINESS_WAITS["final_return"])
     backend = _click_action(args, points, "training_hall_back", bounds)
     print(
         f"base training hall complete: attempted {selection.remaining}; returned to base via {backend}"

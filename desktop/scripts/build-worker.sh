@@ -34,6 +34,8 @@ rm -f "$SIDECAR_RAW"
   --paths "$REPOSITORY_ROOT" \
   --collect-submodules scripts.zombie_tasks \
   --add-data "$HELPER:resources/bin" \
+  --add-data "$REPOSITORY_ROOT/data/coordinates.json:data" \
+  --add-data "$REPOSITORY_ROOT/data/business_waits.json:data" \
   "$REPOSITORY_ROOT/scripts/desktop_worker.py"
 
 RUST_HOST="$(rustc -vV | sed -n 's/^host: //p')"

@@ -6,10 +6,11 @@ import argparse
 
 from ..zombie_common import *
 from ..zombie_actions import *
+from ..zombie_waits import load_wait_group
 from .resume import report_desktop_task
 
 
-ARMED_WAITS = {"entry": 0.5, "task_list": 0.5, "task_refresh": 0.5, "tab": 0.5, "ad": 33.0, "ad_close": 2.0}
+ARMED_WAITS = load_wait_group("armed")
 
 
 def command_armed_descent(args: argparse.Namespace) -> int:
@@ -59,7 +60,7 @@ def command_armed_descent(args: argparse.Namespace) -> int:
     # 2. 仅在本次视觉确认未勾选时点一次，已勾选时绝不盲目切换。
     if skip_state == "unchecked":
         click("armed_skip_animation")
-        sleep_between(0.3)
+        sleep_between(ARMED_WAITS["animation_toggle"])
     # 3. 免费广告按钮每日只点一次；广告结束检查回到游戏后再关闭奖励。
     if draw_state == "available":
         run_ad_reward_cycle(
@@ -94,7 +95,7 @@ def command_armed_descent(args: argparse.Namespace) -> int:
         print(f"armed-descent task claim {index + 1}/{claim_count}: clicked current first claim row", flush=True)
     # 5. 关闭任务弹窗；6. 进入武库并一键领取免费奖励；7. 返回首页。
     click("armed_tasks_close")
-    sleep_between(0.3)
+    sleep_between(ARMED_WAITS["task_close"])
     click("armed_arsenal_tab", kind="tab")
     sleep_between(ARMED_WAITS["tab"])
     run_reward_claim_cycle(
