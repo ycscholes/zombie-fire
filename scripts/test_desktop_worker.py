@@ -28,12 +28,12 @@ class DesktopWorkerTests(unittest.TestCase):
     def test_catalog_exposes_the_daily_task_ids_and_typed_command_arguments(self) -> None:
         catalog = desktop_worker.build_catalog()
 
-        self.assertEqual(len(catalog["daily_tasks"]), 27)
+        self.assertEqual(len(catalog["daily_tasks"]), 29)
         self.assertEqual(catalog["daily_tasks"][0]["id"], "patrol.claim")
-        self.assertEqual(catalog["daily_tasks"][3]["id"], "mechanical.shock")
-        self.assertEqual(catalog["daily_tasks"][4]["id"], "armed.descent")
-        self.assertEqual(catalog["daily_tasks"][5]["id"], "mimic.card_library")
-        self.assertEqual(catalog["daily_tasks"][6]["id"], "pass.daily")
+        self.assertEqual(catalog["daily_tasks"][3]["id"], "auction.king")
+        self.assertEqual(catalog["daily_tasks"][4]["id"], "mechanical.shock")
+        self.assertEqual(catalog["daily_tasks"][5]["id"], "armed.descent")
+        self.assertEqual(catalog["daily_tasks"][6]["id"], "mimic.card_library")
         pass_command = next(item for item in catalog["commands"] if item["id"] == "battle-pass-daily")
         self.assertEqual(next(arg for arg in pass_command["args"] if arg["name"] == "card_sea_claim_state")["default"], "available")
         self.assertEqual(
@@ -100,13 +100,33 @@ class DesktopWorkerTests(unittest.TestCase):
         self.assertLess(command_order.index("base-training-hall-global-rescue"), command_order.index("base-training-hall-global-expedition"))
         self.assertLess(command_order.index("base-training-hall-global-expedition"), command_order.index("base-training-hall-deep-abyss"))
 
-    def test_daily_battle_pass_keeps_standalone_cli_defaults_unset(self) -> None:
+    def test_daily_battle_pass_uses_free_claim_and_sign_in_defaults(self) -> None:
         phase = desktop_worker.build_daily_plan(["pass.daily"])[0]
         bounds = desktop_worker.common.Bounds("mock", "mock", 2, 33, 508, 949)
         args = desktop_worker._phase_args(phase, bounds, backend="auto", dry_run=True,
                                           explicit_from_task=None, has_previous_task=False,
                                           task_event=lambda _task_id, _status: None)
-        self.assertEqual((args.free_claim_state, args.work_plan_sign_state), (None, None))
+        self.assertEqual((args.free_claim_state, args.work_plan_sign_state, args.card_sea_claim_state), ("available", "available", None))
+
+    def test_daily_battle_pass_default_claims_precede_card_sea(self) -> None:
+        from scripts.zombie_tasks import battle_pass
+
+        phase = desktop_worker.build_daily_plan(["pass.daily"])[0]
+        bounds = desktop_worker.common.Bounds("mock", "mock", 2, 33, 508, 949)
+        args = desktop_worker._phase_args(phase, bounds, backend="auto", dry_run=False,
+                                          explicit_from_task=None, has_previous_task=False,
+                                          task_event=lambda _task_id, _status: None,
+                                          pass_gate_values=(None, None, "available"))
+        calls = []
+        with mock.patch.object(battle_pass, "prepare_command_bounds", return_value=bounds), \
+             mock.patch.object(battle_pass, "perform_click"), mock.patch.object(battle_pass, "perform_tab_click"), \
+             mock.patch.object(battle_pass, "sleep_between"), mock.patch.object(battle_pass, "scroll_to_bottom"), \
+             mock.patch.object(battle_pass, "run_reward_claim_cycle", side_effect=lambda **kw: calls.append(kw["claim_point"])):
+            battle_pass.command_battle_pass_daily(args)
+        points = battle_pass.scaled_points(bounds, "pass_free_claim", "card_sea_claim")
+        self.assertEqual(len(calls), 3)
+        self.assertEqual(calls[0], points["pass_free_claim"])
+        self.assertEqual(calls[-1], points["card_sea_claim"])
 
     def test_daily_armed_descent_keeps_standalone_cli_defaults_unset(self) -> None:
         phase = desktop_worker.build_daily_plan(["armed.descent"])[0]

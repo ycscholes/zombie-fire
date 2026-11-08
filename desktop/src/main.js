@@ -1,6 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import { buildDailyPhaseArgs, clearCardSeaConfirmation, getCommandArgumentValue, groupCommandsByCategory, groupTasksByPhase, groupTasksByRoute, migrateSharedCommandArgs, PHASE_NAMES, PHASE_ORDER, setCommandArgumentValue, shouldExpandPermissionNotice, shouldRenderPermissionNotice } from "./task-view-model.js";
+import { visibleCommands, buildDailyPhaseArgs, clearCardSeaConfirmation, getCommandArgumentValue, groupCommandsByCategory, groupTasksByPhase, groupTasksByRoute, migrateSharedCommandArgs, PHASE_NAMES, PHASE_ORDER, setCommandArgumentValue, shouldExpandPermissionNotice, shouldRenderPermissionNotice } from "./task-view-model.js";
 import "./styles.css";
 
 const state = {
@@ -30,6 +30,7 @@ const state = {
 
 const byId = (id) => document.getElementById(id);
 const ARG_LABELS = {
+  auction_entry_position: "竞拍之王左侧入口位置",
   armed_entry_position: "武装降临左侧入口位置",
   mechanical_shock_entry_position: "机械震荡左侧入口位置",
   mimic_entry_position: "拟态牌库左侧入口位置",
@@ -119,7 +120,7 @@ const TASK_CHOICE_NAMES = {
   special_pack_gold: "特惠礼包金币",
 };
 const tasks = () => state.catalog?.daily_tasks ?? [];
-const commands = () => state.catalog?.commands ?? [];
+const commands = () => visibleCommands(state.catalog?.commands ?? []);
 const enabledTasks = () => tasks().filter((task) => state.config.enabled_task_ids.includes(task.id));
 const selectedStartTask = () => enabledTasks().find((task) => task.id === state.config.daily_start_task_id) ?? enabledTasks()[0] ?? null;
 const chosenCommand = () => commands().find((command) => command.id === state.selectedCommandId) ?? commands()[0] ?? null;
@@ -472,7 +473,8 @@ async function init() {
     const data = await invoke("load_app_state", { taskIds });
     const rawConfig = data.config ?? {};
     state.config = normalizeConfig(rawConfig, taskIds);
-    if (commands().some((command) => command.id === state.config.last_command)) state.selectedCommandId = state.config.last_command;
+    const lastCommand = state.config.last_command === "patrol-ads-batch" ? "patrol-ads-from-home" : state.config.last_command;
+    if (commands().some((command) => command.id === lastCommand)) state.selectedCommandId = lastCommand;
     state.progress = data.progress ?? null;
     state.configError = data.config_error ?? null;
     state.logs = data.recent_logs ?? [];

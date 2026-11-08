@@ -153,7 +153,7 @@ class BattlePassDefaultsTests(unittest.TestCase):
         args = parser.parse_args(["battle-pass-daily", "--free-claim-state", "claimed", "--work-plan-sign-state", "claimed"])
         self.assertEqual((args.free_claim_state, args.work_plan_sign_state), ("claimed", "claimed"))
         daily = parser.parse_args(["daily-rewards"])
-        self.assertEqual((daily.pass_free_claim_state, daily.pass_work_plan_sign_state), (None, None))
+        self.assertEqual((daily.pass_free_claim_state, daily.pass_work_plan_sign_state), ("available", "available"))
 
 
 class MechanicalShockTests(unittest.TestCase):

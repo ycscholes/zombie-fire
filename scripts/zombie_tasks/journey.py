@@ -97,6 +97,26 @@ def command_journey_library(args: argparse.Namespace) -> int:
     return 0
 
 
+def command_character_synthesize(args: argparse.Namespace) -> int:
+    """角色一键合成：进入角色页、打开一键合成、确认合成并关闭结果弹窗。"""
+    bounds = prepare_command_bounds(args)
+    actions = ("character_tab", "character_synthesize_entry", "character_synthesize", "reward_dismiss")
+    points = scaled_points(bounds, *actions)
+    if args.dry_run:
+        print(f"character synthesis dry-run: points={points}")
+        return 0
+
+    for action in actions:
+        if action == "character_synthesize":
+            backend = perform_reward_click(*points[action], args.backend, bounds)
+        elif action == "reward_dismiss":
+            backend = perform_dismiss_click(*points[action], args.backend, bounds)
+        else:
+            backend = perform_action(action, *points[action], args.backend, bounds, BUSINESS_WAITS)
+        print(f"character synthesis: {action} via {backend}", flush=True)
+    return 0
+
+
 def command_journey_daily_rewards(args: argparse.Namespace) -> int:
     """征途每日任务：依次领取资源、招募净化者，最后领取霍尔的藏书馆任务奖励。"""
     selection = select_enabled_task_suffix(

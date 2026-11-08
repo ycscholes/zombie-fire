@@ -1,5 +1,6 @@
 export const PHASE_NAMES = {
   patrol: "巡逻收益",
+  auction_king: "竞拍之王",
   mechanical_shock: "机械震荡",
   armed_descent: "武装降临",
   mimic_card_library: "拟态牌库",
@@ -11,12 +12,14 @@ export const PHASE_NAMES = {
   journey: "征途任务",
   base: "基地挑战",
   shop: "商城采购",
+  character: "角色",
 };
 
 export const PHASE_ORDER = Object.keys(PHASE_NAMES);
 
 export const DAILY_PHASE_COMMANDS = {
   patrol: "patrol-full-from-home",
+  auction_king: "auction-king",
   mechanical_shock: "mechanical-shock",
   battle_pass: "battle-pass-daily",
   armed_descent: "armed-descent",
@@ -28,6 +31,7 @@ export const DAILY_PHASE_COMMANDS = {
   journey: "journey-daily-rewards",
   base: "base-training-hall",
   shop: "shop-training-hall",
+  character: "character-synthesize",
 };
 
 export const COMMAND_CATEGORY_NAMES = {
@@ -38,6 +42,7 @@ export const COMMAND_CATEGORY_NAMES = {
   journey: "征途",
   base: "基地挑战",
   shop: "商城采购",
+  character: "角色",
   other: "其他命令",
 };
 
@@ -179,6 +184,10 @@ export function shouldRenderPermissionNotice(permissions, error = null) {
 export function shouldExpandPermissionNotice(permissions, error = null) {
   error = error ?? permissions?.error ?? null;
   return !(permissions?.accessibility === "granted" && permissions?.automation === "not_checked" && !error);
+}
+
+export function visibleCommands(source) {
+  return source.filter((command) => command.id !== "patrol-ads-batch");
 }
 
 export function groupCommandsByCategory(source) {

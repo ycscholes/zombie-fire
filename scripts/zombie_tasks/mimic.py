@@ -61,6 +61,7 @@ def command_mimic_card_library(args: argparse.Namespace) -> int:
         return perform_click(x, y, args.backend, bounds)
 
     # 1. 页面跳转点击前标记不确定；投递失败时不猜测页面，也不继续后续阶段。
+    prepare_home_entry(getattr(args, "mimic_entry_position", None), bounds)
     set_phase_state(args, "mimic_entry_in_progress")
     click("mimic_card_library_entry")
     set_phase_state(args, "mimic_page_opened")

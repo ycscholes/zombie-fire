@@ -93,17 +93,17 @@ function dryRunCalendar() {
 const catalog = await collectCatalog();
 assert.ok(catalog.commands.some((command) => command.id === "calendar-claim"));
 assert.ok(catalog.commands.some((command) => command.id === "battle-pass-daily"));
-assert.equal(catalog.daily_tasks.length, 26);
+assert.equal(catalog.daily_tasks.length, 29);
 assert.deepEqual(
-  catalog.daily_tasks.slice(0, 7).map((task) => task.id),
-  ["patrol.claim", "patrol.quick_patrol", "patrol.ad_patrol", "mechanical.shock", "armed.descent", "mimic.card_library", "pass.daily"],
+  catalog.daily_tasks.slice(0, 8).map((task) => task.id),
+  ["patrol.claim", "patrol.quick_patrol", "patrol.ad_patrol", "auction.king", "mechanical.shock", "armed.descent", "mimic.card_library", "pass.daily"],
 );
 const groups = groupTasksByRoute(catalog.daily_tasks);
 assert.deepEqual(
   groups.flatMap((tab) => tab.modules.flatMap((module) => module.tasks.map((task) => task.id))),
   catalog.daily_tasks.map((task) => task.id),
 );
-assert.equal(groups.at(-1)?.tab, "商城");
+assert.equal(groups.at(-1)?.tab, "角色");
 const patrol = catalog.commands.find((command) => command.id === "patrol-full-from-home");
 assert.equal(patrol?.entry_pages?.quick_patrol, "巡逻面板");
 const baseHall = catalog.commands.find((command) => command.id === "base-training-hall");

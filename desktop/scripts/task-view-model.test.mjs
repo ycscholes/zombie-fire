@@ -4,6 +4,7 @@ import {
   buildDailyPhaseArgs,
   clearCardSeaConfirmation,
   groupCommandsByCategory,
+  visibleCommands,
   groupTasksByPhase,
   groupTasksByRoute,
   getCommandArgumentValue,
@@ -151,4 +152,8 @@ test("permission notice collapses only for granted accessibility with unchecked 
   }
   assert.equal(shouldExpandPermissionNotice({ platform: "macos", accessibility: "granted", automation: "not_checked" }, "read failed"), true);
   assert.equal(shouldExpandPermissionNotice({ platform: "macos", accessibility: "denied", automation: "not_checked" }), true);
+});
+
+test("command selection hides the internal patrol batch and retains the home entry", () => {
+  assert.deepEqual(visibleCommands([{id: "patrol-ads-batch"}, {id: "patrol-ads-from-home"}]).map(c => c.id), ["patrol-ads-from-home"]);
 });

@@ -43,6 +43,7 @@ python3 /Users/paul/.codex/skills/zombie-fire-daily/scripts/zombie_click.py base
 python3 /Users/paul/.codex/skills/zombie-fire-daily/scripts/zombie_click.py base-training-hall-shop
 python3 /Users/paul/.codex/skills/zombie-fire-daily/scripts/zombie_click.py shop-training-hall
 python3 /Users/paul/.codex/skills/zombie-fire-daily/scripts/zombie_click.py journey-purifier-recruit
+python3 /Users/paul/.codex/skills/zombie-fire-daily/scripts/zombie_click.py character-synthesize --dry-run
 ```
 
 The helper maps the normal `508x949` Computer Use coordinate space to the
@@ -372,8 +373,8 @@ The task enters 通行证 from Home and clicks only the green free `一键领取
 the sign-in row for the local weekday: Monday through Friday use the five
 row-specific actions, Saturday uses the existing `work_plan_sign` action, and
 Sunday first makes one downward-page scroll before using its own
-`work_plan_sign_day7` action. `--work-plan-sign-state available` is required before it clicks; a
-missing gate skips only that click and marks the task partial, while `claimed`
+`work_plan_sign_day7` action. Standalone and daily commands default the pass and
+work-plan states to `available` as assumptions; `claimed`
 never clicks. Each successful claim uses the shared
 `run_reward_claim_cycle`. After the work plan, open 牌海列阵, wait one second,
 claim its green free one-click reward with the same cycle and return Home.
@@ -403,7 +404,7 @@ It performs the complete patrol route, gated 机械震荡, 通行证, the gated 
 routes, calendar free-gift claim, welfare free reward dismissal, mail claim,
 legion daily-rewards route, then the Journey gold/wood resource claim. The command
 validates and calibrates the game window once before the first action, then
-preserves those bounds for all twelve phases. Missing pass gates skip only the
+preserves those bounds for all thirteen phases. Missing pass gates skip only the
 corresponding claim; missing mechanical-shock, armed, or mimic gates skip that phase. The run
 continues later phases and reports `partial` when a required gate is missing.
 These missing-gate rules describe `daily-rewards`; its mechanical-shock gates
@@ -440,6 +441,7 @@ For a business-task boundary, use `--from-task ID`. The daily command accepts:
 | `base.battlefield_contest`, `base.element_trial` | Training-hall list; the command scrolls to the bottom before the task unless `--skip-scroll` is set, in which case the list must already be at the bottom |
 | `shop.resource_gold` | Home |
 | `shop.special_pack_gold` | Special-pack shop page |
+| `character.role` | Role page; the final daily task opens one-click synthesis and dismisses its result popup |
 
 For example, `daily-rewards --from-task legion.shop_purchases` starts at the
 Legion shop task, then continues with Legion journey gifts and every later
@@ -510,7 +512,7 @@ visual proof of every reward claim. Game-window, login, geometry, failed
 cleanup, and an ad that does not return to the calibrated game remain fatal and
 stop the command without speculative clicks.
 
-Use `--dry-run` with `--mock-bounds 2,33,508,949` to inspect all twelve flows
+Use `--dry-run` with `--mock-bounds 2,33,508,949` to inspect all thirteen flows
 without focusing a game window, clicking, or sleeping. It retains the existing
 defaults: three normal patrols, five patrol-ad attempts, and two legion sweeps.
 
@@ -723,6 +725,13 @@ gold/wood collection first and then this subtask. Stop instead of running it if
   switch away from `资源`, do one Computer Use navigation click and update the
   helper coordinate. Do not spend extra screenshots probing shop tabs.
 
+## Character Synthesis
+
+`character-synthesize` is the final daily task. It enters the bottom 角色 tab,
+opens 一键合成, clicks 合成 once, and uses the shared `reward_dismiss` action on
+the resulting reward popup. The 合成 action may consume eligible inventory
+items; run only when that merge is intended. The task supports `--dry-run`.
+
 ## Completion Report
 
 Report material outcomes only: patrol income, normal quick-patrol count,
@@ -733,3 +742,9 @@ and total token usage from `functions.get_goal` / `update_goal` when available.
 ## 霍尔的藏书馆
 
 征途每日任务顺序为资源领取 → 净化者招募 → 霍尔的藏书馆。独立命令为 `journey-library`。进入征途右侧藏书馆，打开左上角任务，免费一键领取并复用奖励关闭流程，然后关闭任务窗口、左下角返回征途。2026-11-02 实机确认任务窗口关闭按钮位于右上角；不点击抽取。
+
+## 竞拍之王
+
+巡逻之后执行 `auction-king`：进入竞拍之王、任务一键领取并关闭奖励与任务窗口，再进入商城打开首行“天庭御符”的购买框，复用玩法商店的最大数量、金币确认、关闭奖励和购买框流程，最后关闭商城并返回首页。此任务不操作跳过动画。2026-11-03 页面显示首行价格为 100000 活动金币、每日限购 1 次；运行前必须确认当前首行商品、价格和可购买状态仍符合用户要求。若商品或价格不符，跳过此任务。`--auction-entry-position` 与桌面配置共用，首页位置参数可选 1–8；第 5 位直接点击，第 6–8 位先将列表滚到底，坐标按首页共 8 个入口（含顶部横幅）计算，活动数量变化时须重新确认排列。其他首页左侧入口参数使用同一规则。
+
+2026-11-03 实机滚动校准：左侧列表从顶部向上拖动 `(77,435) → (77,220)` 可到当前列表底部；当时总共 8 个入口（含固定顶部横幅），底部第 5–8 位分别约在 y=246、306、366、425。列表总数变化会改变底部位置，自动定位以总共 8 个入口为前提；第 9 位不提供。

@@ -6,7 +6,7 @@ the calibrated action registry. Page-specific commands are split into
 `zombie_tasks/{patrol,mechanical_shock,battle_pass,armed,mimic,home,legion,journey,base,shop,daily}.py`; shared named
 task IDs and suffix selection live in `zombie_tasks/resume.py`.
 
-The daily workflow has twelve phases; gated `mechanical.shock`, `armed.descent`,
+The daily workflow has thirteen phases; gated `mechanical.shock`, `armed.descent`,
 `mimic.card_library`, and `pass.daily` follow patrol in that
 order. Legacy `--from-step 2`
 through `8` still start at calendar through shop, so only a full run includes
@@ -14,7 +14,7 @@ the inserted phases. Use the repository unittest command from the root for
 verification.
 
 首页左侧入口可用 `--armed-entry-position`、`--mechanical-shock-entry-position`、
-`--mimic-entry-position` 指定第 1 至 4 位，单命令和 `daily-rewards` 均支持。
+`--mimic-entry-position` 选择第 1 至 8 位，单命令和 `daily-rewards` 均支持。第 5 位直接点击，第 6 至 8 位会先滚到底，位置按首页共有 8 个入口（含顶部横幅）计算。
 对应的 508×949 窗口内 y 坐标为 169、230、292、354；第 2、4 位为推算值，
 实机使用前应确认。App 命令页面保存各自上次选择，并用于对应日常阶段；
 直接使用 CLI 未指定时读取坐标配置中的位置。
@@ -23,8 +23,8 @@ Standalone `battle-pass-daily` defaults all three reward states to `available` a
 assumptions, not observations. Override them if the page differs:
 `--free-claim-state available|claimed` and
 `--work-plan-sign-state available|claimed`. Daily mode accepts
-`--pass-free-claim-state` and `--pass-work-plan-sign-state`. A missing gate
-skips only its corresponding click and safely marks the phase partial. The task claims only the green free one-click reward
+`--pass-free-claim-state` and `--pass-work-plan-sign-state`; these also default
+to `available` in daily mode. The task claims only the green free one-click reward
 and the current weekday's direct-free sign-in; it never targets paid offers or
 make-up sign-in. On Sunday it performs one left-edge drag before the sign-in;
 that path is visually inferred and still needs live validation. Before returning
@@ -153,3 +153,9 @@ to the action coordinate yourself; inspect the conversion with `dry-run`.
 ### 霍尔的藏书馆
 
 `journey-library`：进入征途藏书馆 → 左上角任务 → 免费一键领取 → 关闭奖励 → 右上角关闭任务 → 左下角返回征途。已接入 `journey-daily-rewards` 末尾，支持 `--from-task library` 和 `--dry-run`。
+
+### 角色
+
+`character-synthesize`：底部角色页签 → 一键合成 → 合成 → 使用通用取消操作关闭当前弹窗。它是每日计划最后一个任务；合成可能消耗符合条件的背包物品，支持 `--dry-run` 预览步骤。
+
+`auction-king` 在巡逻之后执行：一键领取竞拍任务奖励，然后打开商城首行天庭御符的购买框，复用最大数量、金币确认及弹窗关闭流程，最后返回首页。`--auction-entry-position` 可配置左侧位置；1–8 可选，第 5 位直接点击，第 6–8 位按首页共有 8 个入口时的底部位置定位。执行前须确认商品、金币价格和可购买状态。

@@ -135,7 +135,7 @@ REWARD_ACTION_NAMES = frozenset({
 })
 
 BOTTOM_TAB_ACTION_NAMES = frozenset({
-    "battle_tab", "legion_tab", "journey_tab", "base_tab", "shop_tab",
+    "battle_tab", "legion_tab", "journey_tab", "base_tab", "shop_tab", "character_tab",
 })
 
 def action_names() -> Iterable[str]:

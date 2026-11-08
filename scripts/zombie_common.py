@@ -620,9 +620,22 @@ def home_entry_point(name: str, position: int | None, bounds: Bounds) -> Tuple[i
     action = ACTIONS[name]
     if position is None:
         return scale_point(action, bounds)
-    if position not in (1, 2, 3, 4):
-        raise ClickError("首页入口位置必须为 1 到 4")
-    return scale_point(Action(action.x, (169, 230, 292, 354)[position - 1], action.desc), bounds)
+    if position not in range(1, 9):
+        raise ClickError("首页入口位置必须为 1 到 8")
+    return scale_point(Action(action.x, (169, 230, 292, 354, 390, 306, 366, 425)[position - 1], action.desc), bounds)
+
+
+def prepare_home_entry(position: int | None, bounds: Bounds) -> None:
+    """首页列表先回到顶部；第 5 位直接点击，第 6–8 位按八个入口的布局滚到底。"""
+    if position is None or position in (1, 5):
+        return
+    start = scale_point(Action(77, 220, "首页列表顶部"), bounds)
+    end = scale_point(Action(77, 435, "首页列表底部"), bounds)
+    perform_drag(*start, *end, bounds)
+    sleep_between(1.0)
+    if position >= 6:
+        perform_drag(*end, *start, bounds)
+        sleep_between(1.0)
 
 
 def click_quartz(x: int, y: int) -> bool:

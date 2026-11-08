@@ -15,6 +15,7 @@ if __package__ in (None, ""):
 from scripts import zombie_common as _common
 from scripts.zombie_common import *
 from scripts.zombie_actions import *
+from scripts.zombie_tasks import auction as _auction
 from scripts.zombie_tasks import base as _base
 from scripts.zombie_tasks import battle_pass as _battle_pass
 from scripts.zombie_tasks import armed as _armed
@@ -29,8 +30,9 @@ from scripts.zombie_tasks.resume import DAILY_TASK_IDS, LOCAL_TASK_IDS, task_ent
 from scripts.zombie_tasks import shop as _shop
 
 
-_TASK_MODULES = (_armed, _base, _battle_pass, _daily, _home, _journey, _legion, _mechanical_shock, _mimic, _patrol, _shop)
+_TASK_MODULES = (_auction, _armed, _base, _battle_pass, _daily, _home, _journey, _legion, _mechanical_shock, _mimic, _patrol, _shop)
 _TASK_HANDLERS = {
+    "command_auction_king": _auction.command_auction_king,
     "command_base_training_hall": _base.command_base_training_hall,
     "command_base_training_hall_deep_abyss": _base.command_base_training_hall_deep_abyss,
     "command_base_training_hall_global_rescue": _base.command_base_training_hall_global_rescue,
@@ -50,6 +52,7 @@ _TASK_HANDLERS = {
     "command_journey_daily_rewards": _journey.command_journey_daily_rewards,
     "command_journey_purifier_recruit": _journey.command_journey_purifier_recruit,
     "command_journey_library": _journey.command_journey_library,
+    "command_character_synthesize": _journey.command_character_synthesize,
     "command_journey_resource_claim": _journey.command_journey_resource_claim,
     "command_legion_daily_rewards": _legion.command_legion_daily_rewards,
     "command_legion_reward_claims": _legion.command_legion_reward_claims,
@@ -94,6 +97,7 @@ def _sync_task_compat(module: object) -> None:
         module.command_legion_reward_claims = globals()["command_legion_reward_claims"]
     if module is _journey:
         module.command_journey_library = globals()["command_journey_library"]
+        module.command_character_synthesize = globals()["command_character_synthesize"]
         module.command_journey_resource_claim = globals()["command_journey_resource_claim"]
         module.command_journey_purifier_recruit = globals()["command_journey_purifier_recruit"]
     for name in (
@@ -163,6 +167,8 @@ def _task_call(module: object, name: str, args: argparse.Namespace) -> int:
             setattr(_base, dependency, value)
 
 
+# 竞拍之王：领取任务奖励并购买指定的天庭御符后返回首页。
+def command_auction_king(args): return _task_call(_auction, "command_auction_king", args)
 # 基地每日任务：领取食堂奖励，依次执行训练大厅各挑战和玩法商店购买。
 def command_base_training_hall(args): return _task_call(_base, "command_base_training_hall", args)
 # 从已打开的训练大厅列表单独执行深渊挑战子任务。
@@ -179,7 +185,7 @@ def command_base_training_hall_battlefield_contest(args): return _task_call(_bas
 def command_base_training_hall_element_trial(args): return _task_call(_base, "command_base_training_hall_element_trial", args)
 # 玩法商店：从训练大厅进入，购买强化剂、枪械图纸和基建耗材后关闭商店。
 def command_base_training_hall_shop(args): return _task_call(_base, "command_base_training_hall_shop", args)
-# 每日奖励总任务：依次执行十二个阶段，保留旧 from-step 映射并支持按任务继续。
+# 每日奖励总任务：依次执行十三个阶段，保留旧 from-step 映射并支持按任务继续。
 def command_daily_rewards(args): return _task_call(_daily, "command_daily_rewards", args)
 # 通行证：领取免费奖励和作战计划签到，再进入牌海列阵并返回首页。
 def command_battle_pass_daily(args): return _task_call(_battle_pass, "command_battle_pass_daily", args)
@@ -199,6 +205,8 @@ def command_welfare_claim(args): return _task_call(_home, "command_welfare_claim
 def command_journey_daily_rewards(args): return _task_call(_journey, "command_journey_daily_rewards", args)
 # 霍尔的藏书馆：打开任务、一键领奖、关闭任务窗口并返回征途。
 def command_journey_library(args): return _task_call(_journey, "command_journey_library", args)
+# 角色一键合成：进入角色页、打开一键合成弹窗、合成后用通用关闭操作收尾。
+def command_character_synthesize(args): return _task_call(_journey, "command_character_synthesize", args)
 # 净化者招募：进入征途招募页面，执行一键招募并领取奖励。
 def command_journey_purifier_recruit(args): return _task_call(_journey, "command_journey_purifier_recruit", args)
 # 征途资源：进入征途，分别领取金币和木材并关闭奖励弹窗。
@@ -550,7 +558,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     # 武装降临独立入口：默认假设 checked/available/3，页面状态不同时可覆盖。
     armed_parser = sub.add_parser("armed-descent", help="使用默认或显式 gate 执行武装降临七步免费奖励")
-    armed_parser.add_argument("--armed-entry-position", type=int, choices=range(1, 5), default=ACTIONS["armed_descent_entry"].position, help="首页左侧入口位置（1 到 4）")
+    armed_parser.add_argument("--armed-entry-position", type=int, choices=range(1, 9), default=ACTIONS["armed_descent_entry"].position, help="首页左侧入口位置（1 到 8，按八个入口排列）")
     armed_parser.add_argument("--skip-animation-state", choices=("checked", "unchecked"), default="checked", help="动画状态假设（默认：checked）")
     armed_parser.add_argument("--free-draw-state", choices=("available", "claimed"), default="available", help="免费抽取状态假设（默认：available）")
     armed_parser.add_argument("--task-claims", type=int, default=3, help="当前首行连续可领取数假设，可为 0（默认：3）")
@@ -560,7 +568,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     # 机械震荡独立入口：默认假设为 checked/3/available，可用本次页面状态覆盖，任务首行最多三条。
     mechanical_shock_parser = sub.add_parser("mechanical-shock", help="使用默认或显式 gate 执行机械震荡每日奖励")
-    mechanical_shock_parser.add_argument("--mechanical-shock-entry-position", type=int, choices=range(1, 5), default=ACTIONS["mechanical_shock_entry"].position, help="首页左侧入口位置（1 到 4）")
+    mechanical_shock_parser.add_argument("--mechanical-shock-entry-position", type=int, choices=range(1, 9), default=ACTIONS["mechanical_shock_entry"].position, help="首页左侧入口位置（1 到 8，按八个入口排列）")
     mechanical_shock_parser.add_argument(
         "--mechanical-shock-skip-animation-state",
         choices=("checked", "unchecked"),
@@ -592,9 +600,16 @@ def build_parser() -> argparse.ArgumentParser:
     pass_parser.add_argument("--dry-run", action="store_true", help="打印当天签到计划，不点击或等待")
     pass_parser.set_defaults(func=command_battle_pass_daily)
 
+    # 竞拍之王独立入口：先领奖，再购买首行金币商品。
+    auction_parser = sub.add_parser("auction-king", help="领取竞拍任务奖励并购买天庭御符")
+    auction_parser.add_argument("--auction-entry-position", type=int, choices=range(1, 9), default=ACTIONS["auction_entry"].position, help="首页左侧入口位置（1 到 8，按八个入口排列）")
+    auction_parser.add_argument("--backend", choices=CLICK_BACKENDS, default="auto")
+    auction_parser.add_argument("--dry-run", action="store_true")
+    auction_parser.set_defaults(func=command_auction_king)
+
     # 独立拟态牌库入口：每次运行都要求显式传入四项当前页面观察值。
     mimic_parser = sub.add_parser("mimic-card-library", help="按本次确认执行拟态牌库免费奖励任务")
-    mimic_parser.add_argument("--mimic-entry-position", type=int, choices=range(1, 5), default=ACTIONS["mimic_card_library_entry"].position, help="首页左侧入口位置（1 到 4）")
+    mimic_parser.add_argument("--mimic-entry-position", type=int, choices=range(1, 9), default=ACTIONS["mimic_card_library_entry"].position, help="首页左侧入口位置（1 到 8，按八个入口排列）")
     mimic_parser.add_argument("--mimic-skip-animation-state", choices=("checked", "unchecked"))
     mimic_parser.add_argument("--mimic-free-draw-state", choices=("available", "claimed"))
     mimic_parser.add_argument("--mimic-task-claims", type=int, help="本次确认当前首行可领取的连续条数，可为 0")
@@ -679,6 +694,12 @@ def build_parser() -> argparse.ArgumentParser:
     library_parser.add_argument("--backend", choices=CLICK_BACKENDS, default="auto")
     library_parser.add_argument("--dry-run", action="store_true", help="print planned points without clicking or sleeping")
     library_parser.set_defaults(func=command_journey_library)
+
+    # 角色子任务：按角色页、一键合成入口、合成按钮、通用弹窗关闭的顺序执行。
+    character_parser = sub.add_parser("character-synthesize", help="进入角色页执行一键合成并关闭结果弹窗")
+    character_parser.add_argument("--backend", choices=CLICK_BACKENDS, default="auto")
+    character_parser.add_argument("--dry-run", action="store_true", help="打印合成步骤和坐标，不点击或等待")
+    character_parser.set_defaults(func=command_character_synthesize)
 
     journey_daily_parser = sub.add_parser(
         "journey-daily-rewards",
@@ -769,7 +790,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     daily_parser = sub.add_parser(
         "daily-rewards",
-        help="run all twelve daily phases with one checked game window",
+        help="run all thirteen daily phases with one checked game window",
     )
     daily_parser.add_argument("--fit", action=argparse.BooleanOptionalAction, default=True)
     daily_resume = daily_parser.add_mutually_exclusive_group()
@@ -782,17 +803,18 @@ def build_parser() -> argparse.ArgumentParser:
         help="legacy resume numbering: 1=patrol, 2=calendar, 3=welfare, 4=mail, 5=legion, 6=journey, 7=base training hall, 8=shop training hall",
     )
     # 综合日常复用三个单命令的首页入口位置，不改变各阶段的安全 gate。
-    daily_parser.add_argument("--armed-entry-position", type=int, choices=range(1, 5), default=ACTIONS["armed_descent_entry"].position, help="武装降临首页左侧位置")
-    daily_parser.add_argument("--mechanical-shock-entry-position", type=int, choices=range(1, 5), default=ACTIONS["mechanical_shock_entry"].position, help="机械震荡首页左侧位置")
-    daily_parser.add_argument("--mimic-entry-position", type=int, choices=range(1, 5), default=ACTIONS["mimic_card_library_entry"].position, help="拟态牌库首页左侧位置")
+    daily_parser.add_argument("--auction-entry-position", type=int, choices=range(1, 9), default=ACTIONS["auction_entry"].position, help="竞拍之王首页左侧位置")
+    daily_parser.add_argument("--armed-entry-position", type=int, choices=range(1, 9), default=ACTIONS["armed_descent_entry"].position, help="武装降临首页左侧位置")
+    daily_parser.add_argument("--mechanical-shock-entry-position", type=int, choices=range(1, 9), default=ACTIONS["mechanical_shock_entry"].position, help="机械震荡首页左侧位置")
+    daily_parser.add_argument("--mimic-entry-position", type=int, choices=range(1, 9), default=ACTIONS["mimic_card_library_entry"].position, help="拟态牌库首页左侧位置")
     daily_parser.add_argument("--armed-skip-animation-state", choices=("checked", "unchecked"), help="this-run Computer Use confirmation for the animation checkbox")
     daily_parser.add_argument("--armed-free-draw-state", choices=("available", "claimed"), help="this-run Computer Use confirmation for the once-daily free draw")
     daily_parser.add_argument("--armed-task-claims", type=int, help="this-run count of consecutive claimable first rows confirmed in the task list")
     daily_parser.add_argument("--mechanical-shock-skip-animation-state", choices=("checked", "unchecked"), help="机械震荡动画复选框的本次观察状态")
     daily_parser.add_argument("--mechanical-shock-task-claims", type=int, help="机械震荡本次确认当前首行可领取的连续条数，范围 0 到 3")
     daily_parser.add_argument("--mechanical-shock-mech-fight-claim-state", choices=("available", "claimed"), help="机甲械斗页一键领取状态的本次观察")
-    daily_parser.add_argument("--pass-free-claim-state", choices=("available", "claimed"), help="通行证绿色一键领取状态的本次页面观察")
-    daily_parser.add_argument("--pass-work-plan-sign-state", choices=("available", "claimed"), help="当天作战计划直免签到状态的本次页面观察")
+    daily_parser.add_argument("--pass-free-claim-state", choices=("available", "claimed"), default="available", help="通行证绿色一键领取状态假设（默认：available）")
+    daily_parser.add_argument("--pass-work-plan-sign-state", choices=("available", "claimed"), default="available", help="当天作战计划直免签到状态假设（默认：available）")
     daily_parser.add_argument("--pass-card-sea-claim-state", choices=("available", "claimed"), help="牌海列阵免费一键领取状态的本次页面观察")
     daily_parser.add_argument("--mimic-skip-animation-state", choices=("checked", "unchecked"), help="拟态牌库动画复选框的本次观察状态")
     daily_parser.add_argument("--mimic-free-draw-state", choices=("available", "claimed"), help="拟态牌库每日免费抽取的本次观察状态")

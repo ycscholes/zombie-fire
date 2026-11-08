@@ -56,6 +56,7 @@ def command_armed_descent(args: argparse.Namespace) -> int:
         return perform_click(x, y, args.backend, bounds)
 
     # 1. 从首页进入武装降临，并在复选框前等待页面稳定。
+    prepare_home_entry(getattr(args, "armed_entry_position", None), bounds)
     click("armed_descent_entry")
     sleep_between(ARMED_WAITS["entry"])
     # 2. 仅在本次视觉确认未勾选时点一次，已勾选时绝不盲目切换。
