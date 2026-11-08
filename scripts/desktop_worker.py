@@ -29,9 +29,11 @@ from scripts.zombie_tasks.resume import (
 
 
 MOCK_BOUNDS = "2,33,508,949"
-DAILY_PHASE_ORDER = ("patrol", "mechanical_shock", "armed_descent", "mimic_card_library", "battle_pass", "calendar", "welfare", "mail", "legion", "journey", "base", "shop")
+# 角色页的一键合成是最后执行的独立阶段，避免改变既有日常顺序。
+DAILY_PHASE_ORDER = ("patrol", "auction_king", "mechanical_shock", "armed_descent", "mimic_card_library", "battle_pass", "calendar", "welfare", "mail", "legion", "journey", "base", "shop", "character")
 DAILY_PHASE_COMMANDS = {
     "patrol": "patrol-full-from-home",
+    "auction_king": "auction-king",
     "mechanical_shock": "mechanical-shock",
     "battle_pass": "battle-pass-daily",
     "armed_descent": "armed-descent",
@@ -43,9 +45,11 @@ DAILY_PHASE_COMMANDS = {
     "journey": "journey-daily-rewards",
     "base": "base-training-hall",
     "shop": "shop-training-hall",
+    "character": "character-synthesize",
 }
 
 _TASK_NAMES = {
+    "auction.king": "竞拍之王",
     "patrol.claim": "领取巡逻收益",
     "patrol.quick_patrol": "普通快速巡逻",
     "patrol.ad_patrol": "广告快速巡逻",
@@ -73,9 +77,11 @@ _TASK_NAMES = {
     "base.play_shop": "玩法商店采购",
     "shop.resource_gold": "商城资源金币",
     "shop.special_pack_gold": "特惠礼包金币",
+    "character.role": "角色",
 }
 
 _DAILY_TASK_ROUTES = {
+    "auction.king": ("首页", "竞拍之王"),
     "patrol.claim": ("首页", "巡逻"), "patrol.quick_patrol": ("首页", "巡逻"), "patrol.ad_patrol": ("首页", "巡逻"),
     "mechanical.shock": ("首页", "机械震荡"), "pass.daily": ("首页", "通行证"),
     "armed.descent": ("首页", "武装降临"), "mimic.card_library": ("首页", "拟态牌库"),
@@ -83,6 +89,7 @@ _DAILY_TASK_ROUTES = {
     "legion.daily_cut": ("军团", "每日一刀"), "legion.foreign_rewards": ("军团", "异域挑战"),
     "legion.shop_purchases": ("军团", "军团商店"), "legion.journey_gifts": ("军团", "征途礼物"),
     "journey.resources": ("征途", "征途地图"), "journey.purifier": ("征途", "净化者"), "journey.library": ("征途", "霍尔的藏书馆"),
+    "character.role": ("角色", "一键合成"),
     "base.cafeteria": ("基地", "基地食堂"), "base.global_rescue": ("基地", "历练大厅"),
     "base.global_expedition": ("基地", "历练大厅"), "base.deep_abyss": ("基地", "历练大厅"),
     "base.terminal_crisis": ("基地", "历练大厅"), "base.battlefield_contest": ("基地", "历练大厅"),
@@ -91,7 +98,12 @@ _DAILY_TASK_ROUTES = {
 }
 
 _SHARED_ARGUMENT_KEYS = {
+    "auction-king": {"auction_entry_position": "auction.entry_position"},
     "daily-rewards": {
+        "mimic_entry_position": "mimic.entry_position",
+        "mechanical_shock_entry_position": "mechanical_shock.entry_position",
+        "armed_entry_position": "armed.entry_position",
+        "auction_entry_position": "auction.entry_position",
         "fit": "window.fit", "armed_skip_animation_state": "armed.skip_animation_state",
         "armed_free_draw_state": "armed.free_draw_state", "armed_task_claims": "armed.task_claims",
         "mechanical_shock_skip_animation_state": "mechanical_shock.skip_animation_state",
@@ -119,6 +131,7 @@ _SHARED_ARGUMENT_KEYS = {
 
 # 单命令和综合日常共用位置，App 保存后用于下一次运行。
 for _command, _argument, _key in (
+    ("auction-king", "auction_entry_position", "auction.entry_position"),
     ("armed-descent", "armed_entry_position", "armed.entry_position"),
     ("mechanical-shock", "mechanical_shock_entry_position", "mechanical_shock.entry_position"),
     ("mimic-card-library", "mimic_entry_position", "mimic.entry_position"),
@@ -132,7 +145,9 @@ def _shared_argument_key(command_id: str, argument_name: str) -> str | None:
         return "input.backend"
     return _SHARED_ARGUMENT_KEYS.get(command_id, {}).get(argument_name)
 
+# 三项同步业务仅注册现有CLI，不创建新的输入路由。
 _COMMANDS = {
+    "auction-king": ("竞拍之王", "首页"),
     "battle-pass-daily": ("通行证每日免费奖励", "首页"),
     "armed-descent": ("武装降临", "首页"),
     "mimic-card-library": ("拟态牌库", "首页"),
@@ -146,6 +161,7 @@ _COMMANDS = {
     "welfare-claim": ("福利免费奖励", "首页"),
     "journey-resource-claim": ("征途资源", "首页"),
     "journey-library": ("霍尔的藏书馆", "征途"),
+    "character-synthesize": ("角色一键合成", "角色页"),
     "journey-purifier-recruit": ("净化者招募", "首页"),
     "journey-daily-rewards": ("征途每日任务", "首页"),
     "base-training-hall": ("基地与训练大厅任务", "首页"),
@@ -166,7 +182,11 @@ _COMMANDS = {
 }
 
 _COMMAND_CATEGORIES = {
+    "auction-king": "rewards",
+    "journey-library": "journey",
+    "character-synthesize": "character",
     "daily-rewards": "daily",
+    "auction-king": "rewards",
     "battle-pass-daily": "rewards",
     "armed-descent": "rewards",
     "mimic-card-library": "rewards",
@@ -196,6 +216,7 @@ _COMMAND_CATEGORIES = {
     "base-training-hall-element-trial": "base",
     "base-training-hall-shop": "base",
     "shop-training-hall": "shop",
+    "character-synthesize": "character",
 }
 
 
@@ -397,10 +418,16 @@ def _command_argument_metadata(parser: argparse.ArgumentParser) -> list[dict[str
             field["default"] = "checked"
         elif action.dest.endswith("task_claims"):
             field["default"] = 3
+        if action.dest in {"card_sea_claim_state", "pass_card_sea_claim_state"}:
+            field["default"] = None
         if not is_option:
             position += 1
         if action.choices is not None:
             field["choices"] = list(action.choices)
+        if action.dest == "backend":
+            # 桌面目录只开放已迁移的后台输入值；CLI 的兼容别名不成为可选输入路径。
+            field["choices"] = ["background"]
+            field["default"] = "background"
         negatives = [flag for flag in action.option_strings if flag.startswith("--no-")]
         if negatives:
             field["negative_flag"] = negatives[0]
@@ -464,9 +491,10 @@ def build_catalog() -> dict[str, object]:
     # 命令列表遵循每日任务首次出现的业务顺序，别名紧跟对应操作，便于对照修改。
     display_order = [
         "daily-rewards", "patrol-full-from-home", "patrol-quick-batch", "patrol-ads-batch", "patrol-ads-from-home",
-        "mechanical-shock", "battle-pass-daily", "armed-descent", "mimic-card-library", "calendar-claim", "welfare-claim", "mail-claim",
+        "auction-king", "mechanical-shock", "battle-pass-daily", "armed-descent", "mimic-card-library", "calendar-claim", "welfare-claim", "mail-claim",
         "legion-daily-rewards", "legion-reward-claims", "legion-sweep-batch", "legion-shop-purchases", "legion-journey-gifts",
         "journey-daily-rewards", "journey-resource-claim", "journey-purifier-recruit", "journey-library",
+        "character-synthesize",
         "base-training-hall", "base-training-hall-global-rescue", "base-training-hall-global-expedition", "base-training-hall-deep-abyss",
         "base-training-hall-terminal-crisis", "base-training-hall-battlefield-contest", "base-training-hall-element-trial", "base-training-hall-shop",
         "shop-training-hall",
@@ -565,10 +593,9 @@ def _phase_args(
         return daily_value
 
     if phase.id == "battle_pass":
-        # 独立命令的默认假设不适用于日常阶段，未显式提供时保留安全 gate。
-        for argument_name in ("free_claim_state", "work_plan_sign_state", "card_sea_claim_state"):
-            if argument_name not in explicit_phase_arguments:
-                setattr(args, argument_name, None)
+        # 日常通行证和作战计划沿用独立命令默认值，牌海状态仍须显式提供。
+        if "card_sea_claim_state" not in explicit_phase_arguments:
+            args.card_sea_claim_state = None
         args.free_claim_state = prefer_gate("free_claim_state", pass_gate_values[0])
         args.work_plan_sign_state = prefer_gate("work_plan_sign_state", pass_gate_values[1])
         args.card_sea_claim_state = prefer_gate("card_sea_claim_state", pass_gate_values[2] if len(pass_gate_values) > 2 else None)
@@ -611,6 +638,7 @@ def _phase_args(
 def _phase_first_task(phase_id: str) -> str:
     return {
         "patrol": "claim",
+        "auction_king": "auction.king",
         "mechanical_shock": "mechanical.shock",
         "battle_pass": "pass.daily",
         "armed_descent": "armed.descent",
@@ -622,22 +650,22 @@ def _phase_first_task(phase_id: str) -> str:
         "journey": "resources",
         "base": "cafeteria",
         "shop": "resource_gold",
+        "character": "character.role",
     }[phase_id]
 
 
 def _preflight_live(*, fit: bool, token: CancellationToken | None = None) -> common.Bounds:
-    """执行前确认 macOS 游戏窗口并锁定本次任务使用的校准边界。"""
+    """执行前绑定后台游戏窗口，并返回本次任务的校准边界。"""
     if token is not None:
         token.check()
     if sys.platform != "darwin":
         raise WorkerError("Windows 暂未实现游戏窗口和输入后端；当前只能运行模拟任务。")
     common.start_input_session()
-    common.focus_game_window_at_start()
+    target = common.prepare_input_target(fit=fit)
     if token is not None:
         token.check()
-    bounds = common.fit_game_window() if fit else common.ensure_valid_game_bounds(common.front_window_bounds())
+    bounds = target.bounds
     common.validate_bounds(bounds, allow_mock=False)
-    common.bind_input_session(bounds)
     return bounds
 
 
@@ -712,8 +740,8 @@ def _call_phase_with_events(
             raise WorkerError(f"阶段 {phase.id} 返回未知子任务：{local_id}")
         report_task(local_to_global[local_id], status)
 
-    # 日历、福利和邮件没有复合任务回调，由执行器在单一处理器外补齐事件。
-    single_handler_task = phase.local_task_ids[0] if phase.id in {"calendar", "welfare", "mail"} else None
+    # 日历、福利、邮件和角色都是单步命令，由执行器在处理器外补齐叶任务事件。
+    single_handler_task = phase.local_task_ids[0] if phase.id in {"calendar", "welfare", "mail", "character"} else None
     if single_handler_task is not None:
         report_local(single_handler_task, "started")
     _run_daily_phase(
@@ -914,6 +942,7 @@ def run_request(
                 has_previous = not is_first_phase
                 phase_arguments = list(phase_arguments_by_id.get(phase.id, ()))
                 position_arguments = {
+                    "auction_king": "auction_entry_position",
                     "armed_descent": "armed_entry_position",
                     "mechanical_shock": "mechanical_shock_entry_position",
                     "mimic_card_library": "mimic_entry_position",
@@ -1021,9 +1050,25 @@ def main(argv: Sequence[str] | None = None) -> int:
     subparsers = parser.add_subparsers(dest="action", required=True)
     subparsers.add_parser("catalog", help="输出桌面任务目录 JSON")
     subparsers.add_parser("run", help="从标准输入读取一个 JSON 请求并输出 JSONL 事件")
+    subparsers.add_parser("input-check", help="只读检查后台输入 helper 能力与窗口识别")
     args = parser.parse_args(argv)
     if args.action == "catalog":
         sys.stdout.write(json.dumps(build_catalog(), ensure_ascii=False, indent=2) + "\n")
+        return 0
+    if args.action == "input-check":
+        # 只读验证冻结包内的 helper 握手和目标枚举，不要求启动游戏或投递输入。
+        try:
+            capabilities = common.background_input.run("capabilities")
+            inspection = common.background_input.run("inspect")
+            if inspection.get("mode") != "inspect" or not isinstance(inspection.get("windows"), list):
+                raise WorkerError("后台输入 helper 未返回有效的只读窗口清单")
+        except Exception as exc:
+            print(str(exc) or exc.__class__.__name__, file=sys.stderr)
+            return 1
+        sys.stdout.write(json.dumps(
+            {"capabilities": capabilities, "inspection": inspection},
+            ensure_ascii=False,
+        ) + "\n")
         return 0
 
     request_line = sys.stdin.readline()

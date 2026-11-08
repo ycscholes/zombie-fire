@@ -12,6 +12,7 @@ DAILY_TASK_IDS = (
     "patrol.claim",
     "patrol.quick_patrol",
     "patrol.ad_patrol",
+    "auction.king",
     "mechanical.shock",
     "armed.descent",
     "mimic.card_library",
@@ -36,6 +37,8 @@ DAILY_TASK_IDS = (
     "base.play_shop",
     "shop.resource_gold",
     "shop.special_pack_gold",
+    # 角色合成留在完整每日计划最后执行。
+    "character.role",
 )
 
 LOCAL_TASK_IDS = {
@@ -57,6 +60,7 @@ DAILY_TASK_ENTRY_PAGES = {
     "patrol.claim": "首页",
     "patrol.quick_patrol": "巡逻面板",
     "patrol.ad_patrol": "巡逻面板",
+    "auction.king": "首页（须确认竞拍商城首行商品和金币价格）",
     "mechanical.shock": "首页（须按本次页面确认动画复选框、任务首行可领奖数及机甲械斗一键领取状态）",
     "pass.daily": "首页（须按本次页面观察确认通行证免费领取与当天签到状态）",
     "armed.descent": "首页（须按本次 Computer Use 确认动画、免费抽取及任务首行状态）",
@@ -71,6 +75,7 @@ DAILY_TASK_ENTRY_PAGES = {
     "journey.resources": "首页",
     "journey.purifier": "首页",
     "journey.library": "征途",
+    "character.role": "角色页",
     "base.cafeteria": "基地页",
     "base.global_rescue": "训练大厅列表",
     "base.global_expedition": "训练大厅列表",
@@ -138,6 +143,7 @@ DAILY_TASK_TARGETS = {
     "patrol.claim": ("patrol", "claim"),
     "patrol.quick_patrol": ("patrol", "quick_patrol"),
     "patrol.ad_patrol": ("patrol", "ad_patrol"),
+    "auction.king": ("auction_king", None),
     "mechanical.shock": ("mechanical_shock", None),
     "pass.daily": ("battle_pass", None),
     "armed.descent": ("armed_descent", None),
@@ -152,6 +158,7 @@ DAILY_TASK_TARGETS = {
     "journey.resources": ("journey", "resources"),
     "journey.purifier": ("journey", "purifier"),
     "journey.library": ("journey", "library"),
+    "character.role": ("character", None),
     "base.cafeteria": ("base", "cafeteria"),
     "base.global_rescue": ("base", "global_rescue"),
     "base.global_expedition": ("base", "global_expedition"),

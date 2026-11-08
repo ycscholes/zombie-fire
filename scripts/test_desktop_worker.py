@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import argparse
+import contextlib
 import io
 import os
 import subprocess
@@ -20,26 +21,40 @@ from scripts.zombie_tasks import legion as legion_tasks
 
 
 class DesktopWorkerTests(unittest.TestCase):
-    def _run_with_mechanical_entry_enabled(self, request: dict[str, object], emit) -> str:
-        test_entry = desktop_worker.cli.Action(77, 169, "test-only enabled entry")
-        with mock.patch.dict(desktop_worker.cli.ACTIONS, {"mechanical_shock_entry": test_entry}):
-            return desktop_worker.run_request(request, emit)
+    def setUp(self):
+        # 编排/参数传递测试显式使用可用入口；禁用配置的拒绝行为另有独立测试。
+        from dataclasses import replace
+        entry = desktop_worker.common.ACTIONS["mechanical_shock_entry"]
+        fixture = mock.patch.dict(desktop_worker.common.ACTIONS, {"mechanical_shock_entry": replace(entry, enabled=True)})
+        fixture.start()
+        self.addCleanup(fixture.stop)
+
+    def _run_with_mechanical_entry_enabled(self, request, emit):
+        return desktop_worker.run_request(request, emit)
 
     def test_catalog_exposes_the_daily_task_ids_and_typed_command_arguments(self) -> None:
         catalog = desktop_worker.build_catalog()
 
-        self.assertEqual(len(catalog["daily_tasks"]), 27)
+        self.assertEqual(len(catalog["daily_tasks"]), 29)
         self.assertEqual(catalog["daily_tasks"][0]["id"], "patrol.claim")
-        self.assertEqual(catalog["daily_tasks"][3]["id"], "mechanical.shock")
-        self.assertEqual(catalog["daily_tasks"][4]["id"], "armed.descent")
-        self.assertEqual(catalog["daily_tasks"][5]["id"], "mimic.card_library")
-        self.assertEqual(catalog["daily_tasks"][6]["id"], "pass.daily")
+        self.assertEqual(catalog["daily_tasks"][3]["id"], "auction.king")
+        self.assertEqual(catalog["daily_tasks"][4]["id"], "mechanical.shock")
+        self.assertEqual(catalog["daily_tasks"][5]["id"], "armed.descent")
+        self.assertEqual(catalog["daily_tasks"][6]["id"], "mimic.card_library")
         pass_command = next(item for item in catalog["commands"] if item["id"] == "battle-pass-daily")
         self.assertEqual(next(arg for arg in pass_command["args"] if arg["name"] == "card_sea_claim_state")["default"], "available")
         self.assertEqual(
             {arg["name"]: tuple(arg["choices"] or ()) for arg in pass_command["args"]},
-            {"free_claim_state": ("available", "claimed"), "work_plan_sign_state": ("available", "claimed"), "card_sea_claim_state": ("available", "claimed"), "backend": ("auto", "cgclick", "quartz", "cliclick", "system-events")},
+            {"free_claim_state": ("available", "claimed"), "work_plan_sign_state": ("available", "claimed"), "card_sea_claim_state": ("available", "claimed"), "backend": ("background",)},
         )
+        backend_fields = [
+            arg
+            for command in catalog["commands"]
+            for arg in command["args"]
+            if arg["name"] == "backend"
+        ]
+        self.assertTrue(backend_fields)
+        self.assertTrue(all(arg["choices"] == ["background"] and arg["default"] == "background" for arg in backend_fields))
         command = next(item for item in catalog["commands"] if item["id"] == "patrol-full-from-home")
         fit = next(item for item in command["args"] if item["name"] == "fit")
         self.assertEqual(fit["type"], "boolean")
@@ -100,13 +115,33 @@ class DesktopWorkerTests(unittest.TestCase):
         self.assertLess(command_order.index("base-training-hall-global-rescue"), command_order.index("base-training-hall-global-expedition"))
         self.assertLess(command_order.index("base-training-hall-global-expedition"), command_order.index("base-training-hall-deep-abyss"))
 
-    def test_daily_battle_pass_keeps_standalone_cli_defaults_unset(self) -> None:
+    def test_daily_battle_pass_uses_free_claim_and_sign_in_defaults(self) -> None:
         phase = desktop_worker.build_daily_plan(["pass.daily"])[0]
         bounds = desktop_worker.common.Bounds("mock", "mock", 2, 33, 508, 949)
         args = desktop_worker._phase_args(phase, bounds, backend="auto", dry_run=True,
                                           explicit_from_task=None, has_previous_task=False,
                                           task_event=lambda _task_id, _status: None)
-        self.assertEqual((args.free_claim_state, args.work_plan_sign_state), (None, None))
+        self.assertEqual((args.free_claim_state, args.work_plan_sign_state, args.card_sea_claim_state), ("available", "available", None))
+
+    def test_daily_battle_pass_default_claims_precede_card_sea(self) -> None:
+        from scripts.zombie_tasks import battle_pass
+
+        phase = desktop_worker.build_daily_plan(["pass.daily"])[0]
+        bounds = desktop_worker.common.Bounds("mock", "mock", 2, 33, 508, 949)
+        args = desktop_worker._phase_args(phase, bounds, backend="auto", dry_run=False,
+                                          explicit_from_task=None, has_previous_task=False,
+                                          task_event=lambda _task_id, _status: None,
+                                          pass_gate_values=(None, None, "available"))
+        calls = []
+        with mock.patch.object(battle_pass, "prepare_command_bounds", return_value=bounds), \
+             mock.patch.object(battle_pass, "perform_click"), mock.patch.object(battle_pass, "perform_tab_click"), \
+             mock.patch.object(battle_pass, "sleep_between"), mock.patch.object(battle_pass, "scroll_to_bottom"), \
+             mock.patch.object(battle_pass, "run_reward_claim_cycle", side_effect=lambda **kw: calls.append(kw["claim_point"])):
+            battle_pass.command_battle_pass_daily(args)
+        points = battle_pass.scaled_points(bounds, "pass_free_claim", "card_sea_claim")
+        self.assertEqual(len(calls), 3)
+        self.assertEqual(calls[0], points["pass_free_claim"])
+        self.assertEqual(calls[-1], points["card_sea_claim"])
 
     def test_daily_armed_descent_keeps_standalone_cli_defaults_unset(self) -> None:
         phase = desktop_worker.build_daily_plan(["armed.descent"])[0]
@@ -224,22 +259,59 @@ class DesktopWorkerTests(unittest.TestCase):
                 "patrol-full-from-home", ["--quick-times", "2; rm -rf /"], dry_run=False
             )
 
-    def test_packaged_cgclick_helper_uses_the_embedded_resource_without_compilation(self) -> None:
+    def test_packaged_background_helper_uses_the_embedded_resource_and_handshake(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
-            helper = Path(directory) / "resources" / "bin" / "zombie_cgclick"
+            helper = Path(directory) / "resources" / "bin" / "zombie_background_input"
             helper.parent.mkdir(parents=True)
             helper.write_text("packaged helper", encoding="utf-8")
             helper.chmod(0o755)
+            background_input = desktop_worker.common.background_input
+            capabilities = {
+                "mode": "capabilities",
+                "protocol": background_input.PROTOCOL,
+                "resource": background_input.RESOURCE,
+                "operations": list(background_input.OPERATIONS),
+            }
             with (
-                mock.patch.dict(os.environ, {}, clear=False),
-                mock.patch.object(desktop_worker.common.sys, "frozen", True, create=True),
-                mock.patch.object(desktop_worker.common.sys, "_MEIPASS", directory, create=True),
-                mock.patch.object(desktop_worker.common.subprocess, "run") as run_process,
+                mock.patch.dict(os.environ, {}, clear=True),
+                mock.patch.object(background_input.sys, "frozen", True, create=True),
+                mock.patch.object(background_input.sys, "_MEIPASS", directory, create=True),
+                mock.patch.object(background_input, "_invoke", return_value=capabilities) as invoke,
             ):
-                os.environ.pop("ZOMBIE_CGCLICK_BIN", None)
-                self.assertTrue(desktop_worker.common.ensure_cgclick())
-                self.assertEqual(desktop_worker.common.CGCLICK_BIN, str(helper))
-                run_process.assert_not_called()
+                background_input.reset_helper_cache()
+                self.assertEqual(background_input.run("capabilities"), capabilities)
+                self.assertEqual(background_input._resolve_helper_path(), helper)
+                invoke.assert_called_once_with(helper, ("capabilities",))
+            background_input.reset_helper_cache()
+
+    def test_input_check_reports_native_capabilities_and_read_only_inspection(self) -> None:
+        capabilities = {
+            "mode": "capabilities",
+            "protocol": "zombie-background-input/v1",
+            "resource": "zombie_background_input",
+            "operations": ["inspect", "fit", "click", "drag", "scroll"],
+        }
+        inspection = {"mode": "inspect", "windows": []}
+        output = io.StringIO()
+        with (
+            mock.patch.object(
+                desktop_worker.common.background_input,
+                "run",
+                side_effect=[capabilities, inspection],
+            ) as run_native,
+            contextlib.redirect_stdout(output),
+        ):
+            result = desktop_worker.main(["input-check"])
+
+        self.assertEqual(result, 0)
+        self.assertEqual(
+            json.loads(output.getvalue()),
+            {"capabilities": capabilities, "inspection": inspection},
+        )
+        self.assertEqual(
+            [call.args for call in run_native.call_args_list],
+            [("capabilities",), ("inspect",)],
+        )
 
     def test_cancellation_is_checked_before_the_next_input(self) -> None:
         token = desktop_worker.CancellationToken()
@@ -363,6 +435,30 @@ class DesktopWorkerTests(unittest.TestCase):
         self.assertTrue(any("input-session: bind" in message for message in log_messages))
         self.assertTrue(any("input-session: end" in message for message in log_messages))
         self.assertEqual(events[-1], {"type": "run_finished", "status": "completed"})
+
+    def test_live_preflight_binds_the_background_target_without_front_window_calls(self) -> None:
+        bounds = desktop_worker.common.Bounds("WeChat", "com.tencent.xinWeChat", 20, 40, 508, 949)
+        token = desktop_worker.CancellationToken()
+        target = mock.Mock(bounds=bounds)
+
+        with (
+            mock.patch.object(desktop_worker.sys, "platform", "darwin"),
+            mock.patch.object(desktop_worker.common, "start_input_session") as start_session,
+            mock.patch.object(desktop_worker.common, "prepare_input_target", return_value=target) as prepare,
+            mock.patch.object(desktop_worker.common, "validate_bounds") as validate,
+            mock.patch.object(desktop_worker.common, "focus_game_window_at_start") as focus,
+            mock.patch.object(desktop_worker.common, "front_window_bounds") as front_bounds,
+            mock.patch.object(desktop_worker.common, "bind_input_session") as bind,
+        ):
+            result = desktop_worker._preflight_live(fit=True, token=token)
+
+        self.assertEqual(result, bounds)
+        start_session.assert_called_once_with()
+        prepare.assert_called_once_with(fit=True)
+        validate.assert_called_once_with(bounds, allow_mock=False)
+        focus.assert_not_called()
+        front_bounds.assert_not_called()
+        bind.assert_not_called()
 
     def test_single_command_preflight_and_teardown_output_are_jsonl_events(self) -> None:
         bounds = desktop_worker.common.Bounds("WeChat", "com.tencent.xinWeChat", 0, 0, 508, 949)
@@ -528,7 +624,7 @@ class DesktopWorkerTests(unittest.TestCase):
         )
         self.assertEqual(events[-1], {"type": "run_finished", "status": "dry_run_completed"})
 
-    def test_default_daily_dry_run_matches_the_26_task_catalog_and_marks_gated_tasks_skipped(self) -> None:
+    def test_default_daily_dry_run_matches_the_29_task_catalog_and_marks_gated_tasks_skipped(self) -> None:
         events: list[dict[str, object]] = []
         status = desktop_worker.run_request({"mode": "daily", "dry_run": True}, events.append)
 

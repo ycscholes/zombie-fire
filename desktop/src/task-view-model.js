@@ -1,5 +1,6 @@
 export const PHASE_NAMES = {
   patrol: "巡逻收益",
+  auction_king: "竞拍之王",
   mechanical_shock: "机械震荡",
   armed_descent: "武装降临",
   mimic_card_library: "拟态牌库",
@@ -11,12 +12,14 @@ export const PHASE_NAMES = {
   journey: "征途任务",
   base: "基地挑战",
   shop: "商城采购",
+  character: "角色",
 };
 
 export const PHASE_ORDER = Object.keys(PHASE_NAMES);
 
 export const DAILY_PHASE_COMMANDS = {
   patrol: "patrol-full-from-home",
+  auction_king: "auction-king",
   mechanical_shock: "mechanical-shock",
   battle_pass: "battle-pass-daily",
   armed_descent: "armed-descent",
@@ -28,9 +31,11 @@ export const DAILY_PHASE_COMMANDS = {
   journey: "journey-daily-rewards",
   base: "base-training-hall",
   shop: "shop-training-hall",
+  character: "character-synthesize",
 };
 
 export const COMMAND_CATEGORY_NAMES = {
+  character: "角色",
   daily: "每日综合",
   patrol: "巡逻",
   rewards: "奖励领取",
@@ -38,6 +43,7 @@ export const COMMAND_CATEGORY_NAMES = {
   journey: "征途",
   base: "基地挑战",
   shop: "商城采购",
+  character: "角色",
   other: "其他命令",
 };
 
@@ -94,6 +100,9 @@ export function migrateSharedCommandArgs(config, commands) {
       shared[key] = preferred ? preferred.value : values[0].value;
     }
   }
+  if (Object.hasOwn(shared, "input.backend") && ["auto", "cgclick", "quartz", "cliclick", "system-events"].includes(shared["input.backend"])) {
+    shared["input.backend"] = "background";
+  }
   for (const command of commands) {
     const values = migrated.command_args[command.id];
     if (!values) continue;
@@ -120,6 +129,7 @@ function argumentValue(config, command, arg) {
   return savedValue;
 }
 
+// 页面确认仅用于本次运行，不沿用上次牌海领取状态。
 export function clearCardSeaConfirmation(config) {
   delete config.command_args?.$shared?.["battle_pass.card_sea_claim_state"];
 }
@@ -162,10 +172,7 @@ export function buildDailyPhaseArgs(dailyTasks, commands, config) {
   return Object.fromEntries(phases.map((phase) => {
     const command = commandById.get(DAILY_PHASE_COMMANDS[phase]);
     const excluded = new Set(["from_task"]);
-    // 每日组合仅传递本次明确选择的牌海状态，独立命令的默认值不作为页面观察。
-    if (phase === "battle_pass" && !Object.hasOwn(config.command_args?.$shared ?? {}, "battle_pass.card_sea_claim_state")) {
-      excluded.add("card_sea_claim_state");
-    }
+    if (phase === "battle_pass" && !Object.hasOwn(config.command_args?.$shared ?? {}, "battle_pass.card_sea_claim_state")) excluded.add("card_sea_claim_state");
     return [phase, command ? commandArgumentTokens(command, config, excluded) : []];
   }));
 }
@@ -173,12 +180,12 @@ export function buildDailyPhaseArgs(dailyTasks, commands, config) {
 export function shouldRenderPermissionNotice(permissions, error = null) {
   error = error ?? permissions?.error ?? null;
   if (permissions?.platform !== "macos" && !error) return false;
-  return !(permissions?.accessibility === "granted" && permissions?.automation === "granted" && !error);
+  return !(permissions?.accessibility === "granted" && !error);
 }
 
 export function shouldExpandPermissionNotice(permissions, error = null) {
   error = error ?? permissions?.error ?? null;
-  return !(permissions?.accessibility === "granted" && permissions?.automation === "not_checked" && !error);
+  return !(permissions?.accessibility === "granted" && !error);
 }
 
 export function groupCommandsByCategory(source) {

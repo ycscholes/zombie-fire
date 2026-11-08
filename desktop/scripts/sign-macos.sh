@@ -17,7 +17,7 @@ fi
 
 # 先确认固定身份，再按 helper、worker、app 的封装顺序签名并验证。
 SIGNING_IDENTITY="$(require_signing_identity)"
-HELPER="$APP_PATH/Contents/Resources/resources/bin/zombie_cgclick"
+HELPER="$APP_PATH/Contents/Resources/resources/bin/zombie_background_input"
 if [[ ! -f "$HELPER" ]]; then
   echo "应用包缺少 macOS 输入 helper：$HELPER" >&2
   exit 2

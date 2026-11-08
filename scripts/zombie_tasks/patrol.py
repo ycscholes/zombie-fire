@@ -123,26 +123,9 @@ def command_patrol_full_from_home(args: argparse.Namespace) -> int:
         raise ClickError("--quick-times must be >= 0")
     if args.ad_times < 0:
         raise ClickError("--ad-times must be >= 0")
-    bounds = get_bounds(args)
-    if args.mock_bounds:
-        validate_bounds(bounds, allow_mock=True)
-    else:
-        snapshot = front_window_snapshot()
-        status = classify_snapshot(snapshot)
-        if status != "game_ready":
-            raise ClickError(
-                "game window is not ready: "
-                f"{status} title={snapshot.get('title')!r} "
-                f"app={snapshot.get('app')!r} bundle={snapshot.get('bundle')!r}"
-            )
-        if args.fit:
-            bounds = fit_game_window()
-        else:
-            bounds = ensure_valid_game_bounds(bounds)
-        validate_bounds(bounds, allow_mock=False)
-        # The CLI startup gate already focused the game; after an optional fit,
-        # bind the final calibrated geometry for the short safe-click session.
-        bind_input_session(bounds)
+    bounds = get_bounds(args) if args.mock_bounds or args.dry_run else prepare_command_bounds(args)
+    if args.mock_bounds or args.dry_run:
+        validate_bounds(bounds, allow_mock=bool(args.mock_bounds))
     points = patrol_full_points(bounds)
     if args.dry_run:
         plan = {

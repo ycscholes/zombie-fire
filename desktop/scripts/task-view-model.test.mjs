@@ -93,11 +93,24 @@ test("shared command arguments migrate without replacing explicit values and pre
   assert.deepEqual(migrated.command_args.$shared, {
     "armed.task_claims": "0",
     "window.fit": false,
-    "input.backend": "quartz",
+    "input.backend": "background",
   });
   assert.deepEqual(migrated.command_args["daily-rewards"], {});
   assert.deepEqual(migrated.command_args["armed-descent"], {});
   assert.deepEqual(migrateSharedCommandArgs({ command_args: { $shared: { "armed.task_claims": "1" }, "daily-rewards": { armed_task_claims: "0" } } }, commands).command_args.$shared, { "armed.task_claims": "1" });
+});
+
+test("saved legacy input backends migrate to the only supported background mode", () => {
+  const commands = [{ id: "patrol-full-from-home", args: [
+    { name: "backend", shared_key: "input.backend", type: "choice", default: "background" },
+  ] }];
+  for (const backend of ["auto", "cgclick", "quartz", "cliclick", "system-events"]) {
+    const migrated = migrateSharedCommandArgs({ command_args: {
+      "patrol-full-from-home": { backend },
+    } }, commands);
+    assert.equal(migrated.command_args.$shared["input.backend"], "background", backend);
+    assert.deepEqual(migrated.command_args["patrol-full-from-home"], {}, backend);
+  }
 });
 
 test("editing one command stores a single shared value used by daily task arguments", () => {
@@ -105,15 +118,15 @@ test("editing one command stores a single shared value used by daily task argume
     { id: "armed-descent", args: [
       { name: "skip_animation_state", shared_key: "armed.skip_animation_state", choices: ["checked", "unchecked"], default: "checked", flag: "--skip-animation-state" },
       { name: "task_claims", shared_key: "armed.task_claims", type: "integer", default: 3, flag: "--task-claims" },
-      { name: "backend", shared_key: "input.backend", choices: ["auto", "quartz"], default: "auto", flag: "--backend" },
+      { name: "backend", shared_key: "input.backend", choices: ["background"], default: "background", flag: "--backend" },
     ] },
   ];
   const config = setCommandArgumentValue({ command_args: {} }, commands[0], "task_claims", "0");
   config.command_args.$shared["armed.skip_animation_state"] = "checked";
-  config.command_args.$shared["input.backend"] = "quartz";
+  config.command_args.$shared["input.backend"] = "background";
 
   assert.deepEqual(buildDailyPhaseArgs([{ id: "armed.descent", phase: "armed_descent" }], commands, config), {
-    armed_descent: ["--skip-animation-state", "checked", "--task-claims", "0", "--backend", "quartz"],
+    armed_descent: ["--skip-animation-state", "checked", "--task-claims", "0", "--backend", "background"],
   });
 });
 
@@ -136,19 +149,32 @@ test("empty saved command values fall back to defaults while zero, false, and em
   assert.equal(getCommandArgumentValue(config, command, command.args[4]), null);
 });
 
-test("permission notice hides only after both macOS permissions are granted", () => {
+test("permission notice depends on accessibility and keeps read errors visible", () => {
   assert.equal(shouldRenderPermissionNotice({ platform: "macos", accessibility: "granted", automation: "granted" }), false);
-  assert.equal(shouldRenderPermissionNotice({ platform: "macos", accessibility: "granted", automation: "denied" }), true);
+  assert.equal(shouldRenderPermissionNotice({ platform: "macos", accessibility: "granted", automation: "denied" }), false);
   assert.equal(shouldRenderPermissionNotice({ platform: "macos", accessibility: "granted", automation: "granted", error: "read failed" }), true);
   assert.equal(shouldRenderPermissionNotice({ platform: "macos", accessibility: "unavailable", automation: "timed_out" }), true);
 });
 
-test("permission notice collapses only for granted accessibility with unchecked automation", () => {
+test("permission notice collapses whenever accessibility is granted without a read error", () => {
   assert.equal(shouldExpandPermissionNotice({ platform: "macos", accessibility: "granted", automation: "not_checked" }), false);
-  assert.equal(shouldExpandPermissionNotice({ platform: "macos", accessibility: "granted", automation: "granted" }), true);
+  assert.equal(shouldExpandPermissionNotice({ platform: "macos", accessibility: "granted", automation: "granted" }), false);
   for (const automation of ["denied", "needs_authorization", "timed_out", "unavailable"]) {
-    assert.equal(shouldExpandPermissionNotice({ platform: "macos", accessibility: "granted", automation }), true);
+    assert.equal(shouldExpandPermissionNotice({ platform: "macos", accessibility: "granted", automation }), false);
   }
   assert.equal(shouldExpandPermissionNotice({ platform: "macos", accessibility: "granted", automation: "not_checked" }, "read failed"), true);
   assert.equal(shouldExpandPermissionNotice({ platform: "macos", accessibility: "denied", automation: "not_checked" }), true);
+});
+
+test("card sea confirmation is consumed without changing other saved settings", () => {
+  const config = { command_args: { $shared: { "battle_pass.card_sea_claim_state": "available", "battle_pass.free_claim_state": "claimed" } } };
+  clearCardSeaConfirmation(config);
+  assert.deepEqual(config.command_args.$shared, { "battle_pass.free_claim_state": "claimed" });
+});
+
+test("daily pass only forwards an explicitly selected card sea state", () => {
+  const command = { id: "battle-pass-daily", args: [{ name: "card_sea_claim_state", flag: "--card-sea-claim-state", shared_key: "battle_pass.card_sea_claim_state", default: "available" }] };
+  assert.deepEqual(buildDailyPhaseArgs([{ phase: "battle_pass" }], [command], { command_args: {} }), { battle_pass: [] });
+  const config = setCommandArgumentValue({ command_args: {} }, command, "card_sea_claim_state", "claimed");
+  assert.deepEqual(buildDailyPhaseArgs([{ phase: "battle_pass" }], [command], config), { battle_pass: ["--card-sea-claim-state", "claimed"] });
 });

@@ -76,6 +76,7 @@ def command_mechanical_shock(args: argparse.Namespace) -> int:
         return perform_click(x, y, args.backend, bounds)
 
     # 1. 从首页进入机械震荡；点击中断时恢复动作按进入前后的不确定状态处理。
+    prepare_home_entry(getattr(args, "mechanical_shock_entry_position", None), bounds)
     set_phase_state(args, "mechanical_shock_entry_in_progress")
     click("mechanical_shock_entry")
     set_phase_state(args, "mechanical_shock_page_opened")

@@ -26,7 +26,7 @@ use tauri_plugin_shell::{
 };
 
 const WORKER_SIDECAR: &str = "zombie-fire-worker";
-const CGCLICK_RESOURCE: &str = "resources/bin/zombie_cgclick";
+const BACKGROUND_INPUT_RESOURCE: &str = "resources/bin/zombie_background_input";
 const DEFAULT_COORDINATES_JSON: &str = include_str!("../../../data/coordinates.json");
 const DEFAULT_BUSINESS_WAITS_JSON: &str = include_str!("../../../data/business_waits.json");
 const STOP_CONTROL_LINE: &[u8] = b"{\"type\":\"stop\"}\n";
@@ -143,6 +143,7 @@ impl AppState {
         fs::create_dir_all(&app_data_dir)
             .map_err(|error| format!("无法创建应用数据目录：{error}"))?;
         let paths = DataPaths::new(app_data_dir);
+        // 默认配置只创建一次，保留用户已有的坐标与等待时间。
         if !paths.coordinates.exists() {
             fs::write(&paths.coordinates, DEFAULT_COORDINATES_JSON)
                 .map_err(|error| format!("无法创建默认坐标配置：{error}"))?;
@@ -496,20 +497,18 @@ async fn start_run(
             return Err(format!("桌面执行组件未安装：{error}"));
         }
     };
-    let coordinates_path = state.paths.coordinates.to_string_lossy().into_owned();
-    let business_waits_path = state.paths.business_waits.to_string_lossy().into_owned();
     sidecar = sidecar
         .args(["run"])
         .env("PYTHONUTF8", "1")
         .env("PYTHONUNBUFFERED", "1")
-        .env("ZOMBIE_COORDINATES_FILE", coordinates_path)
-        .env("ZOMBIE_BUSINESS_WAITS_FILE", business_waits_path)
+        .env("ZOMBIE_COORDINATES_FILE", state.paths.coordinates.to_string_lossy().into_owned())
+        .env("ZOMBIE_BUSINESS_WAITS_FILE", state.paths.business_waits.to_string_lossy().into_owned())
         .set_process_group(true);
     if let Ok(helper) = app
         .path()
-        .resolve(CGCLICK_RESOURCE, BaseDirectory::Resource)
+        .resolve(BACKGROUND_INPUT_RESOURCE, BaseDirectory::Resource)
     {
-        sidecar = sidecar.env("ZOMBIE_CGCLICK_BIN", helper.to_string_lossy().as_ref());
+        sidecar = sidecar.env("ZOMBIE_BACKGROUND_INPUT_BIN", helper.to_string_lossy().as_ref());
     }
     let (receiver, child) = match sidecar.spawn() {
         Ok(spawned) => spawned,
@@ -945,7 +944,8 @@ pub fn run() {
                 .build(),
         )
         .setup(|app| {
-            let app_data_dir = app.path().app_data_dir()?;
+            let app_data_dir = independent_candidate_data_dir(&app.path().app_data_dir()?)
+                .map_err(std::io::Error::other)?;
             let state =
                 AppState::initialize(app_data_dir).map_err(|error| std::io::Error::other(error))?;
             app.manage(state);
@@ -1051,5 +1051,40 @@ mod business_waits_config_tests {
         );
 
         fs::remove_dir_all(app_data_dir).expect("test app data is removed");
+    }
+}
+
+// 独立候选只读继承旧配置一次，后续写入专用目录，保留旧版可用性。
+fn independent_candidate_data_dir(legacy: &Path) -> Result<PathBuf, String> {
+    let candidate = legacy.join("background-click");
+    fs::create_dir_all(&candidate).map_err(|error| format!("无法创建候选配置目录：{error}"))?;
+    for name in ["config.json", "coordinates.json", "business_waits.json"] {
+        let source = legacy.join(name);
+        let target = candidate.join(name);
+        if source.is_file() && !target.exists() {
+            fs::copy(&source, &target).map_err(|error| format!("无法继承候选配置 {name}：{error}"))?;
+        }
+    }
+    Ok(candidate)
+}
+
+#[cfg(test)]
+mod independent_candidate_tests {
+    use super::*;
+    #[test]
+    fn inherits_once_without_rewriting_legacy() {
+        let root = std::env::temp_dir().join(format!("zombie-profile-{}-{}", std::process::id(), unix_millis()));
+        fs::create_dir_all(&root).unwrap();
+        fs::write(root.join("config.json"), "legacy").unwrap();
+        fs::write(root.join("progress.json"), "old-progress").unwrap();
+        let candidate = independent_candidate_data_dir(&root).unwrap();
+        assert_eq!(fs::read_to_string(candidate.join("config.json")).unwrap(), "legacy");
+        assert!(!candidate.join("progress.json").exists());
+        fs::write(candidate.join("config.json"), "new").unwrap();
+        independent_candidate_data_dir(&root).unwrap();
+        assert_eq!(fs::read_to_string(candidate.join("config.json")).unwrap(), "new");
+        assert_eq!(fs::read_to_string(root.join("config.json")).unwrap(), "legacy");
+        assert_eq!(fs::read_to_string(root.join("progress.json")).unwrap(), "old-progress");
+        fs::remove_dir_all(root).unwrap();
     }
 }

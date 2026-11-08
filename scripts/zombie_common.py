@@ -8,12 +8,10 @@ import json
 import math
 import os
 import random
-import shutil
-import subprocess
 import sys
 import time
+from dataclasses import dataclass, replace
 from datetime import datetime
-from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable, Dict, Iterable, Tuple
 
@@ -23,13 +21,7 @@ from .zombie_actions import (
     REWARD_ACTION_NAMES,
     Action,
 )
-
-import subprocess
-import sys
-import time
-from dataclasses import dataclass
-from pathlib import Path
-from typing import Callable, Dict, Iterable, Tuple
+from . import zombie_background_input as background_input
 
 
 BASE_WIDTH = 508
@@ -52,95 +44,13 @@ POST_AD_READY_TIMEOUT_SECONDS = 8.0
 POST_AD_READY_POLL_SECONDS = 0.4
 SESSION_AUDIT_EVERY_OPERATIONS = 3
 SESSION_AUDIT_MAX_AGE_SECONDS = 2.0
-CLICK_BACKENDS = ("auto", "cgclick", "quartz", "cliclick", "system-events")
+CLICK_BACKENDS = ("background", "auto", "cgclick", "quartz", "cliclick", "system-events")
 NON_OPERATING_COMMANDS = frozenset({"list", "state", "self-test", "dry-run"})
 WECHAT_NAMES = {"微信", "WeChat", "Weixin", "WeApp", "小程序"}
 WECHAT_BUNDLE_HINTS = ("com.tencent.xin", "com.tencent.wechat", "com.tencent.flue")
-CGCLICK_BIN: str | None = None
 SKILL_ROOT = Path(__file__).resolve().parents[1]
-CGCLICK_CACHE_DIR = SKILL_ROOT / ".generated"
-CGCLICK_BIN_PATH = CGCLICK_CACHE_DIR / "zombie_cgclick"
-CGCLICK_SOURCE_PATH = CGCLICK_CACHE_DIR / "zombie_cgclick.c"
 _cancel_check: Callable[[], None] | None = None
 _cancel_wait: Callable[[float], None] | None = None
-CGCLICK_SOURCE = r"""
-#include <ApplicationServices/ApplicationServices.h>
-#include <stdlib.h>
-#include <stdio.h>
-#include <string.h>
-#include <unistd.h>
-int main(int argc, char **argv) {
-  if (argc == 6 && strcmp(argv[1], "drag") == 0) {
-    CGPoint start = CGPointMake(atof(argv[2]), atof(argv[3]));
-    CGPoint end = CGPointMake(atof(argv[4]), atof(argv[5]));
-    CGEventSourceRef src = CGEventSourceCreate(kCGEventSourceStateHIDSystemState);
-    if (!src) return 3;
-    CGEventRef move = CGEventCreateMouseEvent(src, kCGEventMouseMoved, start, kCGMouseButtonLeft);
-    CGEventRef down = CGEventCreateMouseEvent(src, kCGEventLeftMouseDown, start, kCGMouseButtonLeft);
-    CGEventRef up = CGEventCreateMouseEvent(src, kCGEventLeftMouseUp, end, kCGMouseButtonLeft);
-    if (!move || !down || !up) return 4;
-    CGEventPost(kCGHIDEventTap, move);
-    CGEventPost(kCGHIDEventTap, down);
-    usleep(80000);
-    for (int step = 1; step <= 12; step++) {
-      double fraction = (double)step / 12.0;
-      CGPoint point = CGPointMake(
-        start.x + (end.x - start.x) * fraction,
-        start.y + (end.y - start.y) * fraction
-      );
-      CGEventRef drag = CGEventCreateMouseEvent(src, kCGEventLeftMouseDragged, point, kCGMouseButtonLeft);
-      if (!drag) return 4;
-      CGEventPost(kCGHIDEventTap, drag);
-      CFRelease(drag);
-      usleep(16000);
-    }
-    CGEventPost(kCGHIDEventTap, up);
-    CFRelease(move);
-    CFRelease(down);
-    CFRelease(up);
-    CFRelease(src);
-    return 0;
-  }
-  if (argc == 5 && strcmp(argv[1], "scroll") == 0) {
-    double x = atof(argv[2]);
-    double y = atof(argv[3]);
-    int lines = atoi(argv[4]);
-    CGEventSourceRef src = CGEventSourceCreate(kCGEventSourceStateHIDSystemState);
-    if (!src) return 3;
-    CGEventRef move = CGEventCreateMouseEvent(src, kCGEventMouseMoved, CGPointMake(x, y), kCGMouseButtonLeft);
-    CGEventRef scroll = CGEventCreateScrollWheelEvent(src, kCGScrollEventUnitLine, 1, lines);
-    if (!move || !scroll) return 4;
-    CGEventPost(kCGHIDEventTap, move);
-    usleep(80000);
-    CGEventPost(kCGHIDEventTap, scroll);
-    CFRelease(move);
-    CFRelease(scroll);
-    CFRelease(src);
-    return 0;
-  }
-  if (argc != 3) { fprintf(stderr, "usage: zombie_cgclick x y | zombie_cgclick scroll x y lines | zombie_cgclick drag x1 y1 x2 y2\n"); return 2; }
-  CGEventSourceRef src = CGEventSourceCreate(kCGEventSourceStateHIDSystemState);
-  if (!src) return 3;
-  double x = atof(argv[1]);
-  double y = atof(argv[2]);
-  CGPoint p = CGPointMake(x, y);
-  CGEventRef move = CGEventCreateMouseEvent(src, kCGEventMouseMoved, p, kCGMouseButtonLeft);
-  CGEventRef down = CGEventCreateMouseEvent(src, kCGEventLeftMouseDown, p, kCGMouseButtonLeft);
-  CGEventRef up = CGEventCreateMouseEvent(src, kCGEventLeftMouseUp, p, kCGMouseButtonLeft);
-  if (!move || !down || !up) return 4;
-  CGEventSetIntegerValueField(down, kCGMouseEventClickState, 1);
-  CGEventSetIntegerValueField(up, kCGMouseEventClickState, 1);
-  CGEventPost(kCGHIDEventTap, move);
-  CGEventPost(kCGHIDEventTap, down);
-  usleep(80000);
-  CGEventPost(kCGHIDEventTap, up);
-  CFRelease(move);
-  CFRelease(down);
-  CFRelease(up);
-  CFRelease(src);
-  return 0;
-}
-"""
 
 
 def print(*values, sep: str = " ", end: str = "\n", file=None, flush: bool = False) -> None:
@@ -191,6 +101,26 @@ class Bounds:
         return self.width / self.height
 
 
+@dataclass(frozen=True)
+class GameWindowTarget:
+    """一次只读枚举识别出的 WeChat 游戏窗身份与几何证据。"""
+
+    pid: int
+    bundle_id: str
+    title: str
+    window_id: int
+    bounds: Bounds
+    minimized: bool
+    onscreen: bool
+    cg_matches: int
+    ax_sources: tuple[str, ...]
+    owner_connection_id: int = 0
+
+    @property
+    def identity(self) -> tuple[int, str, str, int]:
+        return self.pid, self.bundle_id, self.title, self.window_id
+
+
 class ClickError(RuntimeError):
     pass
 
@@ -201,6 +131,10 @@ class WindowStateError(ClickError):
 
 class ClickDeliveryError(ClickError):
     pass
+
+
+class ClickOutcomeUnknown(ClickDeliveryError):
+    """输入 helper 结果不确定；禁止任务阶段自动恢复并再投任何输入。"""
 
 
 class AdReturnError(WindowStateError):
@@ -217,6 +151,7 @@ class InputSession:
 
     id: str
     bounds: Bounds | None = None
+    target: GameWindowTarget | None = None
     operations_since_audit: int = 0
     last_audit_at: float = 0.0
 
@@ -240,15 +175,45 @@ def format_bounds(bounds: Bounds | None) -> str:
     )
 
 
-def bind_input_session(bounds: Bounds) -> None:
-    """Record a just-focused, calibrated game window for the active command."""
+def bind_input_session(bounds: Bounds, target: GameWindowTarget | None = None) -> None:
+    """记录旧式几何绑定；真实输入的身份绑定由 prepare_input_target 完成。"""
     if _input_session is None:
+        return
+    if _input_session.bounds is not None and _input_session.bounds != bounds:
+        raise WindowStateError("当前输入会话已绑定其他窗口几何；必须结束会话后重新定位")
+    if target is not None:
+        if target.bounds != bounds:
+            raise WindowStateError("会话几何与后台目标不一致")
+        bind_input_session_target(target)
         return
     _input_session.bounds = bounds
     _input_session.operations_since_audit = 0
     _input_session.last_audit_at = time.monotonic()
     print(
         f"input-session: bind id={_input_session.id} bounds={format_bounds(bounds)}",
+        flush=True,
+    )
+
+
+def bind_input_session_target(target: GameWindowTarget) -> None:
+    """绑定唯一游戏窗身份；已有目标不能由同名或同几何的新窗替换。"""
+    if _input_session is None:
+        return
+    current = _input_session.target
+    if current is not None and current.identity != target.identity:
+        raise WindowStateError(
+            f"输入会话目标身份已变化：原 PID/window={current.pid}/{current.window_id}，"
+            f"当前为 {target.pid}/{target.window_id}；拒绝重新绑定"
+        )
+    if _input_session.bounds is not None and _input_session.bounds != target.bounds:
+        raise WindowStateError("输入会话窗口几何已变化；仅明确 fit 可更新同一窗口几何")
+    _input_session.target = target
+    _input_session.bounds = target.bounds
+    _input_session.operations_since_audit = 0
+    _input_session.last_audit_at = time.monotonic()
+    print(
+        f"input-session: bind-target id={_input_session.id} pid={target.pid} "
+        f"window={target.window_id} bounds={format_bounds(target.bounds)}",
         flush=True,
     )
 
@@ -280,55 +245,37 @@ def set_phase_state(args: argparse.Namespace, state: str) -> None:
         progress.state = state
 
 
-def front_window_snapshot() -> Dict[str, object]:
-    script = r'''
-tell application "System Events"
-  set frontProc to first application process whose frontmost is true
-  set frontName to name of frontProc
-  set frontBundle to ""
-  try
-    set frontBundle to bundle identifier of frontProc
-  end try
-  tell frontProc
-    if (count of windows) is 0 then error "front process has no windows"
-    set frontWindow to missing value
-    repeat with candidateWindow in windows
-      try
-        if (value of attribute "AXMain" of candidateWindow) as boolean then
-          set frontWindow to candidateWindow
-          exit repeat
-        end if
-      end try
-    end repeat
-    if frontWindow is missing value then set frontWindow to first window
-    set frontTitle to ""
-    try
-      set frontTitle to name of frontWindow
-    on error titleError number titleErrorNumber
-      error "could not read foreground window title: " & titleError & " (" & titleErrorNumber & ")" number titleErrorNumber
-    end try
-    set p to position of frontWindow
-    set s to size of frontWindow
-  end tell
-end tell
-return frontName & tab & frontBundle & tab & frontTitle & tab & (item 1 of p) & tab & (item 2 of p) & tab & (item 1 of s) & tab & (item 2 of s)
-'''
-    parts = run_osascript(script).split("\t")
-    if len(parts) != 7:
-        raise ClickError(f"could not parse front-window state: {parts!r}")
-    app_name, bundle_id, title, x, y, width, height = parts
+def game_window_snapshot() -> Dict[str, object]:
+    """读取后台游戏目标并输出只读诊断；该函数不依赖前台或 Apple Events。"""
+    try:
+        payload = background_input.run("inspect")
+        rows = payload.get("windows")
+        if not isinstance(rows, list):
+            raise WindowStateError("native inspect 没有返回窗口列表")
+        target = select_game_window(rows)
+    except (background_input.NativeInputError, WindowStateError) as exc:
+        return {
+            "app": "", "bundle": "", "title": "", "x": 0, "y": 0,
+            "width": 0, "height": 0, "target_error": str(exc),
+        }
     return {
-        "app": app_name,
-        "bundle": bundle_id,
-        "title": title,
-        "x": int(float(x)),
-        "y": int(float(y)),
-        "width": int(float(width)),
-        "height": int(float(height)),
+        "app": target.bounds.app_name, "bundle": target.bundle_id, "title": target.title,
+        "x": target.bounds.x, "y": target.bounds.y,
+        "width": target.bounds.width, "height": target.bounds.height,
+        "pid": target.pid, "window_id": target.window_id,
+        "minimized": target.minimized, "onscreen": target.onscreen,
+        "ax_sources": list(target.ax_sources),
     }
 
 
+def front_window_snapshot() -> Dict[str, object]:
+    """兼容旧函数名，返回后台游戏窗诊断而非当前前台窗口。"""
+    return game_window_snapshot()
+
+
 def classify_snapshot(snapshot: Dict[str, object]) -> str:
+    if snapshot.get("target_error"):
+        return "not_ready"
     bounds = Bounds(
         str(snapshot["app"]),
         str(snapshot["bundle"]),
@@ -356,22 +303,6 @@ def parse_bounds(raw: str) -> Bounds:
     name, bundle, x, y, width, height = parts
     return Bounds(name, bundle, int(float(x)), int(float(y)), int(float(width)), int(float(height)))
 
-
-def run_osascript(script: str) -> str:
-    try:
-        proc = subprocess.run(
-            ["osascript", "-e", script],
-            text=True,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            timeout=WINDOW_FOCUS_TIMEOUT_SECONDS,
-            check=False,
-        )
-    except subprocess.TimeoutExpired as exc:
-        raise ClickError("window-focus osascript timed out") from exc
-    if proc.returncode != 0:
-        raise ClickError(proc.stderr.strip() or proc.stdout.strip() or "osascript failed")
-    return proc.stdout.strip()
 
 
 def _window_search_failure(
@@ -429,59 +360,13 @@ def _window_search_failure(
 
 
 def front_window_bounds() -> Bounds:
-    snapshot = front_window_snapshot()
-    return Bounds(
-        str(snapshot["app"]),
-        str(snapshot["bundle"]),
-        int(snapshot["x"]),
-        int(snapshot["y"]),
-        int(snapshot["width"]),
-        int(snapshot["height"]),
-    )
+    """兼容旧调用名，但只返回严格识别出的游戏目标几何，不读取或改变前台。"""
+    return prepare_input_target().bounds
 
 
 def fit_game_window() -> Bounds:
-    script = f'''
-set searchErrorCount to 0
-set searchErrorText to ""
-tell application "System Events"
-  repeat with candidateProc in (application processes whose background only is false)
-    set candidateName to "unknown process"
-    try
-      set candidateName to name of candidateProc
-      repeat with candidateWindow in windows of candidateProc
-        if (name of candidateWindow) contains "向僵尸开炮" then
-          set position of candidateWindow to {{2, 33}}
-          set size of candidateWindow to {{{BASE_WIDTH}, {BASE_HEIGHT}}}
-          delay 0.5
-          set frontName to name of candidateProc
-          set frontBundle to ""
-          try
-            set frontBundle to bundle identifier of candidateProc
-          end try
-          set p to position of candidateWindow
-          set s to size of candidateWindow
-          return frontName & tab & frontBundle & tab & (item 1 of p) & tab & (item 2 of p) & tab & (item 1 of s) & tab & (item 2 of s)
-        end if
-      end repeat
-    on error errMsg number errNum
-      set searchErrorCount to searchErrorCount + 1
-      if searchErrorCount <= 5 or errNum is -1743 or errNum is -1719 or errNum is -25211 then
-        if searchErrorText is not "" then set searchErrorText to searchErrorText & " | "
-        set searchErrorText to searchErrorText & candidateName & ": " & errMsg & " (" & errNum & ")"
-      end if
-    end try
-  end repeat
-end tell
-if searchErrorCount > 0 then
-  error ("向僵尸开炮 window not found; window inspection errors=" & searchErrorText & " [count=" & searchErrorCount & "]")
-end if
-error "向僵尸开炮 window not found"
-'''
-    try:
-        return parse_bounds(run_osascript(script))
-    except ClickError as exc:
-        raise _window_search_failure("自动调整游戏窗口", exc) from exc
+    """保留旧入口名称，按唯一绑定目标执行 AX 校准且绝不激活窗口。"""
+    return prepare_input_target(fit=True).bounds
 
 
 def parse_mock_bounds(value: str) -> Bounds:
@@ -506,20 +391,22 @@ def non_negative_float(value: str) -> float:
 
 
 def get_bounds(args: argparse.Namespace) -> Bounds:
-    if args.mock_bounds:
-        return args.mock_bounds
-    return front_window_bounds()
+    mock_bounds = getattr(args, "mock_bounds", None)
+    if mock_bounds is not None:
+        return mock_bounds
+    return prepare_input_target().bounds
 
 
 def prepare_command_bounds(args: argparse.Namespace) -> Bounds:
-    """Resolve, validate, and lock the window bounds used by a click command."""
-    bounds = get_bounds(args)
-    if args.mock_bounds:
+    """中文 CLI 入口：读取唯一后台目标，按 --fit 先 AX 校准再绑定身份。"""
+    mock_bounds = getattr(args, "mock_bounds", None)
+    bounds = mock_bounds if mock_bounds is not None else prepare_input_target(
+        fit=bool(getattr(args, "fit", False))
+    ).bounds
+    if mock_bounds is not None:
         validate_bounds(bounds, allow_mock=True)
         return bounds
-    bounds = ensure_valid_game_bounds(bounds)
-    focus_game_window(bounds)
-    bind_input_session(bounds)
+    validate_bounds(bounds, allow_mock=False)
     return bounds
 
 
@@ -543,6 +430,178 @@ def validate_bounds(bounds: Bounds, *, allow_mock: bool = False) -> None:
         )
 
 
+def select_game_window(
+    windows: list[dict[str, object]], *, allow_unfit: bool = False
+) -> GameWindowTarget:
+    """只接受唯一、未最小化、校准几何正确且能对应单个 CG window ID 的目标。"""
+    candidates = [row for row in windows if "向僵尸开炮" in str(row.get("title", ""))]
+    if len(candidates) != 1:
+        raise WindowStateError(
+            f"需要唯一的「向僵尸开炮」后台窗口，实际匹配 {len(candidates)} 个；拒绝猜测目标"
+        )
+    row = candidates[0]
+    name = str(row.get("name") or "WeChat")
+    bundle = str(row.get("bundle", ""))
+    bounds = Bounds(
+        name, bundle,
+        int(float(row.get("x", 0))), int(float(row.get("y", 0))),
+        int(float(row.get("width", 0))), int(float(row.get("height", 0))),
+    )
+    pid = int(row.get("pid", 0))
+    window_id = int(row.get("window_id", 0))
+    minimized_known = bool(row.get("minimized_known", False))
+    minimized_value = row.get("minimized")
+    if (
+        pid <= 0 or window_id <= 0
+        or not any(hint in bundle for hint in WECHAT_BUNDLE_HINTS)
+        or not minimized_known or not isinstance(minimized_value, bool) or minimized_value
+        or int(row.get("cg_matches", 0)) != 1
+    ):
+        raise WindowStateError(
+            "目标不是唯一 WeChat/WeApp 窗口、最小化状态未知/已最小化，或没有唯一 CGWindow 映射；"
+            + json.dumps(row, ensure_ascii=False)
+        )
+    if allow_unfit:
+        if bounds.width <= 0 or bounds.height <= 0:
+            raise WindowStateError("AX 窗口几何无效，拒绝校准")
+    else:
+        validate_bounds(bounds, allow_mock=False)
+    raw_sources = row.get("ax_sources", ())
+    sources = tuple(str(value) for value in raw_sources) if isinstance(raw_sources, (list, tuple)) else ()
+    return GameWindowTarget(
+        pid=pid, bundle_id=bundle, title=str(row["title"]), window_id=window_id,
+        bounds=bounds, minimized=False, onscreen=bool(row.get("onscreen", False)),
+        cg_matches=1, ax_sources=sources, owner_connection_id=int(row.get("owner_connection_id", 0)),
+    )
+
+
+def discover_game_target(*, allow_unfit: bool = False) -> GameWindowTarget:
+    """只读枚举；仅对映射暂缺或AX最小化读取失败重采样，绝不重发输入。"""
+    observed_pid = None
+    for attempt in range(3):
+        try:
+            payload = background_input.run("inspect")
+        except background_input.NativeInputError as exc:
+            raise WindowStateError(f"后台游戏窗枚举失败：{exc}") from exc
+        rows = payload.get("windows")
+        if not isinstance(rows, list):
+            raise WindowStateError("后台游戏窗枚举没有返回窗口列表")
+        try:
+            target = select_game_window(rows, allow_unfit=allow_unfit)
+            if observed_pid is not None and target.pid != observed_pid:
+                raise WindowStateError("只读重采样期间游戏PID变化，拒绝继续")
+            return target
+        except WindowStateError:
+            candidates = [r for r in rows if "向僵尸开炮" in str(r.get("title", ""))]
+            if len(candidates) != 1:
+                raise
+            row = candidates[0]
+            pid = int(row.get("pid", 0))
+            transient = (
+                pid > 0 and any(h in str(row.get("bundle", "")) for h in WECHAT_BUNDLE_HINTS)
+                and row.get("minimized") is not True
+                and int(row.get("cg_matches", 0)) in (0, 1)
+                and (int(row.get("cg_matches", 0)) == 0 or not row.get("minimized_known", False))
+            )
+            if not transient or attempt == 2 or (observed_pid is not None and pid != observed_pid):
+                raise
+            observed_pid = pid
+            time.sleep(0.15)
+    raise AssertionError("窗口重采样循环意外结束")
+
+
+def _fit_native_target(target: GameWindowTarget) -> None:
+    """仅对已核对 PID/window ID 的 AX 游戏窗设置校准位置与尺寸。"""
+    try:
+        payload = background_input.run(
+            "fit", target.pid, target.window_id, 2, 33, BASE_WIDTH, BASE_HEIGHT
+        )
+    except background_input.NativeInputError as exc:
+        raise WindowStateError(f"后台 AX 窗口校准失败：{exc}") from exc
+    if payload.get("mode") != "fit":
+        raise WindowStateError("后台 AX 窗口校准未返回成功结果")
+
+
+def _target_with_bounds(target: GameWindowTarget, bounds: Bounds) -> GameWindowTarget:
+    """在身份不变时只更新绑定目标的校准几何。"""
+    return GameWindowTarget(
+        pid=target.pid, bundle_id=target.bundle_id, title=target.title,
+        window_id=target.window_id, bounds=bounds, minimized=target.minimized,
+        onscreen=target.onscreen, cg_matches=target.cg_matches, ax_sources=target.ax_sources, owner_connection_id=target.owner_connection_id,
+    )
+
+
+def prepare_input_target(*, fit: bool = False) -> GameWindowTarget:
+    """中文运行前置：发现唯一目标、检查会话身份，必要时 AX 校准后重新绑定。"""
+    session = _input_session
+    if not fit and session is not None and session.target is not None and session.target.owner_connection_id > 0:
+        bound = session.target
+        try:
+            payload = background_input.run("check-bound", bound.pid, bound.window_id,
+                bound.bounds.x, bound.bounds.y, bound.bounds.width, bound.bounds.height, bound.owner_connection_id)
+        except background_input.NativeInputError as exc:
+            raise WindowStateError(f"跨桌面绑定窗口校验失败：{exc}") from exc
+        row = payload.get("target", {})
+        if row.get("validation_source") != "bound_cg_owner_geometry" or row.get("pid") != bound.pid or row.get("window_id") != bound.window_id or row.get("owner_connection_id") != bound.owner_connection_id:
+            raise WindowStateError("跨桌面绑定校验未返回同一窗口，拒绝输入")
+        current = replace(bound, onscreen=bool(row.get("onscreen", False)), ax_sources=tuple(row.get("ax_sources", ())))
+        session.target = current
+        return current
+    target = discover_game_target(allow_unfit=fit)
+    if session is not None and session.target is not None:
+        bound = session.target
+        if target.identity != bound.identity:
+            raise WindowStateError(
+                f"本次输入会话的目标窗口已被替换：绑定 {bound.pid}/{bound.window_id}，"
+                f"当前 {target.pid}/{target.window_id}；必须结束会话后重新定位"
+            )
+        if fit:
+            if target.bounds != Bounds(target.bounds.app_name, target.bounds.bundle_id, 2, 33, BASE_WIDTH, BASE_HEIGHT):
+                _fit_native_target(target)
+                fitted = discover_game_target()
+                if fitted.identity != bound.identity:
+                    raise WindowStateError("AX 校准后目标 window ID 已变化；拒绝重新绑定")
+                target = fitted
+            if target.bounds.x != 2 or target.bounds.y != 33 or target.bounds.width != BASE_WIDTH or target.bounds.height != BASE_HEIGHT:
+                raise WindowStateError("AX 校准后游戏窗几何与目标值不符")
+            session.target = target
+            session.bounds = target.bounds
+            session.operations_since_audit = 0
+            session.last_audit_at = time.monotonic()
+            return target
+        if target.bounds != bound.bounds:
+            raise WindowStateError(
+                "已绑定游戏窗几何发生变化；只有显式 --fit 可调整同一 window ID，拒绝自动重绑"
+            )
+        session.target = target
+        session.bounds = target.bounds
+        return target
+
+    if fit:
+        is_fitted = target.bounds.x == 2 and target.bounds.y == 33 and target.bounds.width == BASE_WIDTH and target.bounds.height == BASE_HEIGHT
+        if not is_fitted:
+            _fit_native_target(target)
+            fitted = discover_game_target()
+            if fitted.identity != target.identity:
+                raise WindowStateError("AX 校准后目标 window ID 已变化；拒绝重新绑定")
+            target = fitted
+        if target.bounds.x != 2 or target.bounds.y != 33 or target.bounds.width != BASE_WIDTH or target.bounds.height != BASE_HEIGHT:
+            raise WindowStateError("AX 校准后游戏窗几何与目标值不符")
+    if session is not None:
+        if session.bounds is not None and session.bounds != target.bounds:
+            raise WindowStateError("当前输入会话只绑定了不同几何；拒绝追加新的窗口身份")
+        bind_input_session_target(target)
+    return target
+
+
+def normalize_input_backend(value: str | None) -> str:
+    """兼容历史 backend 值，但始终把它们规范为唯一 background 路由。"""
+    accepted = set(CLICK_BACKENDS)
+    if value not in accepted:
+        raise ClickError(f"unknown click backend {value!r}")
+    return "background"
+
+
 def ensure_valid_game_bounds(bounds: Bounds) -> Bounds:
     try:
         validate_bounds(bounds, allow_mock=False)
@@ -559,28 +618,13 @@ def ensure_valid_game_bounds(bounds: Bounds) -> Bounds:
 
 
 def ensure_unchanged_game_window(expected: Bounds) -> None:
-    """Fail closed if the foreground game window changed after calibration."""
-    snapshot = front_window_snapshot()
-    status = classify_snapshot(snapshot)
-    if status != "game_ready":
+    """只读复核已绑定的后台身份和几何；不要求游戏处于前台。"""
+    target = prepare_input_target()
+    if target.bounds != expected:
         raise WindowStateError(
-            "game window is not ready before click: "
-            f"{status} title={snapshot.get('title')!r} "
-            f"app={snapshot.get('app')!r} bundle={snapshot.get('bundle')!r}"
-        )
-    current = Bounds(
-        str(snapshot["app"]),
-        str(snapshot["bundle"]),
-        int(snapshot["x"]),
-        int(snapshot["y"]),
-        int(snapshot["width"]),
-        int(snapshot["height"]),
-    )
-    if current != expected:
-        raise ClickError(
-            "game window changed after calibration: "
+            "game window geometry changed after calibration: "
             f"expected {expected.x},{expected.y} {expected.width}x{expected.height}; "
-            f"got {current.x},{current.y} {current.width}x{current.height}"
+            f"got {target.bounds.x},{target.bounds.y} {target.bounds.width}x{target.bounds.height}"
         )
 
 
@@ -620,116 +664,42 @@ def home_entry_point(name: str, position: int | None, bounds: Bounds) -> Tuple[i
     action = ACTIONS[name]
     if position is None:
         return scale_point(action, bounds)
-    if position not in (1, 2, 3, 4):
-        raise ClickError("首页入口位置必须为 1 到 4")
-    return scale_point(Action(action.x, (169, 230, 292, 354)[position - 1], action.desc), bounds)
+    if position not in range(1, 9):
+        raise ClickError("首页入口位置必须为 1 到 8")
+    return scale_point(Action(action.x, (169, 230, 292, 354, 246, 306, 366, 425)[position - 1], action.desc), bounds)
+
+
+def prepare_home_entry(position: int | None, bounds: Bounds) -> None:
+    """首页列表先回到顶部；第 5–8 位按八个入口的布局滚到底。"""
+    if position is None or position == 1:
+        return
+    start = scale_point(Action(77, 220, "首页列表顶部"), bounds)
+    end = scale_point(Action(77, 435, "首页列表底部"), bounds)
+    perform_drag(*start, *end, bounds)
+    sleep_between(1.0)
+    if position >= 5:
+        perform_drag(*end, *start, bounds)
+        sleep_between(1.0)
 
 
 def click_quartz(x: int, y: int) -> bool:
-    try:
-        import Quartz  # type: ignore
-    except Exception:
-        return False
-    source = Quartz.CGEventSourceCreate(Quartz.kCGEventSourceStateHIDSystemState)
-    move = Quartz.CGEventCreateMouseEvent(source, Quartz.kCGEventMouseMoved, (x, y), Quartz.kCGMouseButtonLeft)
-    down = Quartz.CGEventCreateMouseEvent(source, Quartz.kCGEventLeftMouseDown, (x, y), Quartz.kCGMouseButtonLeft)
-    up = Quartz.CGEventCreateMouseEvent(source, Quartz.kCGEventLeftMouseUp, (x, y), Quartz.kCGMouseButtonLeft)
-    if not move or not down or not up:
-        return False
-    Quartz.CGEventSetIntegerValueField(down, Quartz.kCGMouseEventClickState, 1)
-    Quartz.CGEventSetIntegerValueField(up, Quartz.kCGMouseEventClickState, 1)
-    Quartz.CGEventPost(Quartz.kCGHIDEventTap, move)
-    Quartz.CGEventPost(Quartz.kCGHIDEventTap, down)
-    time.sleep(CLICK_HOLD_SECONDS)
-    Quartz.CGEventPost(Quartz.kCGHIDEventTap, up)
-    return True
+    """历史接口保留为拒绝操作；全局 Quartz HID 投递已退役。"""
+    raise ClickDeliveryError("旧全局 Quartz 输入已停用；请通过绑定目标窗口的 background 后端操作")
 
 
 def click_cliclick(x: int, y: int) -> bool:
-    binary = shutil.which("cliclick")
-    if not binary:
-        return False
-    subprocess.run(
-        [binary, f"m:{x},{y}", f"dd:{x},{y}", f"w:{CLICK_HOLD_MILLISECONDS}", f"du:{x},{y}"],
-        check=True,
-    )
-    return True
+    """历史接口保留为拒绝操作；不再启动会移动真实鼠标的外部命令。"""
+    raise ClickDeliveryError("旧全局 cliclick 输入已停用；请通过绑定目标窗口的 background 后端操作")
 
 
 def ensure_cgclick() -> bool:
-    global CGCLICK_BIN
-    override = os.environ.get("ZOMBIE_CGCLICK_BIN")
-    if override:
-        if os.path.isfile(override) and os.access(override, os.X_OK):
-            CGCLICK_BIN = override
-            return True
-        return False
-    if getattr(sys, "frozen", False):
-        bundled_root = getattr(sys, "_MEIPASS", None)
-        bundled_helper = Path(bundled_root) / "resources" / "bin" / "zombie_cgclick" if bundled_root else None
-        if bundled_helper and bundled_helper.is_file() and os.access(bundled_helper, os.X_OK):
-            CGCLICK_BIN = str(bundled_helper)
-            return True
-        return False
-    source_matches = (
-        CGCLICK_SOURCE_PATH.exists()
-        and CGCLICK_SOURCE_PATH.read_text(encoding="utf-8") == CGCLICK_SOURCE
-    )
-    if CGCLICK_BIN and source_matches and os.path.exists(CGCLICK_BIN) and os.access(CGCLICK_BIN, os.X_OK):
-        return True
-    if source_matches and CGCLICK_BIN_PATH.exists() and os.access(CGCLICK_BIN_PATH, os.X_OK):
-        CGCLICK_BIN = str(CGCLICK_BIN_PATH)
-        return True
-    CGCLICK_CACHE_DIR.mkdir(mode=0o700, exist_ok=True)
-    CGCLICK_SOURCE_PATH.write_text(CGCLICK_SOURCE, encoding="utf-8")
-    proc = subprocess.run(
-        [
-            "clang",
-            "-framework",
-            "ApplicationServices",
-            str(CGCLICK_SOURCE_PATH),
-            "-o",
-            str(CGCLICK_BIN_PATH),
-        ],
-        text=True,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-        check=False,
-    )
-    if proc.returncode != 0:
-        return False
-    CGCLICK_BIN = str(CGCLICK_BIN_PATH)
-    return True
-
-
-def click_cgclick_bin(x: int, y: int) -> bool:
-    if not ensure_cgclick():
-        return False
-    assert CGCLICK_BIN is not None
-    subprocess.run([CGCLICK_BIN, str(x), str(y)], check=True)
-    return True
-
-
-def scroll_cgclick_bin(x: int, y: int, lines: int) -> bool:
-    if not ensure_cgclick():
-        return False
-    assert CGCLICK_BIN is not None
-    subprocess.run([CGCLICK_BIN, "scroll", str(x), str(y), str(lines)], check=True)
-    return True
-
-
-def drag_cgclick_bin(x1: int, y1: int, x2: int, y2: int) -> bool:
-    if not ensure_cgclick():
-        return False
-    assert CGCLICK_BIN is not None
-    subprocess.run([CGCLICK_BIN, "drag", str(x1), str(y1), str(x2), str(y2)], check=True)
-    return True
+    """兼容性探测恒为失败，避免调用旧全局 CoreGraphics helper。"""
+    return False
 
 
 def click_system_events(x: int, y: int) -> bool:
-    # System Events exposes only an atomic `click at` action. Route its legacy
-    # selector to cgclick so every real delivery has move/down/hold/up semantics.
-    return click_cgclick_bin(x, y)
+    """历史 System Events 输入入口明确拒绝，避免改动当前前台应用。"""
+    raise ClickDeliveryError("旧 System Events 输入已停用；请通过绑定目标窗口的 background 后端操作")
 
 
 def wait_after_click() -> None:
@@ -741,27 +711,18 @@ def wait_after_tab_click() -> None:
 
 
 def try_click_backend(name: str, x: int, y: int) -> tuple[bool, str]:
+    """兼容旧 backend 选择器；未传入已绑定窗口身份时拒绝发送。"""
     try:
-        if name == "cgclick":
-            clicked = click_cgclick_bin(x, y)
-        elif name == "quartz":
-            clicked = click_quartz(x, y)
-        elif name == "cliclick":
-            clicked = click_cliclick(x, y)
-        elif name == "system-events":
-            clicked = click_system_events(x, y)
-        else:
-            raise ClickError(f"unknown click backend {name!r}")
-    except Exception as exc:
-        return False, str(exc) or exc.__class__.__name__
-    return (True, "") if clicked else (False, "unavailable")
+        normalize_input_backend(name)
+    except ClickError as exc:
+        return False, str(exc)
+    return False, "background input requires a bound PID/window identity"
 
 
 def click_backend_candidates(backend: str) -> tuple[str, ...]:
-    """Return the single backend selected for a click invocation."""
-    if backend == "auto":
-        return ("cgclick",)
-    return (backend,)
+    """把历史 backend 选项收敛到唯一的后台输入路由。"""
+    normalize_input_backend(backend)
+    return ("background",)
 
 
 def log_operation(kind: str, status: str, details: str) -> None:
@@ -770,116 +731,92 @@ def log_operation(kind: str, status: str, details: str) -> None:
 
 
 def input_preflight(expected_bounds: Bounds, *, retry: bool = False) -> tuple[str, float, str]:
-    """Use a bounded session audit when safe, otherwise run the full guard."""
+    """中文输入前置：逐次复核 session 绑定身份，不聚焦、不恢复、不允许重试。"""
     if _cancel_check is not None:
         _cancel_check()
     started_at = time.monotonic()
     session = _input_session
-    if session is None:
-        session_id = "none"
-        session_state = "missing"
-        session_age_ms = -1.0
-        bound_bounds = None
-    else:
-        session_id = session.id
-        bound_bounds = session.bounds
-        session_age_ms = max(0.0, (started_at - session.last_audit_at) * 1000)
-        if session.bounds is None:
-            session_state = "unbound"
-        elif session.bounds == expected_bounds:
-            session_state = "match"
-        else:
-            session_state = "bounds_mismatch"
+    if session is None or session.target is None:
+        raise WindowStateError("后台输入需要先 start_input_session 并绑定唯一游戏窗")
+    if session.bounds != expected_bounds or session.target.bounds != expected_bounds:
+        raise WindowStateError("输入坐标使用的几何与当前会话绑定目标不一致")
+    target = prepare_input_target()
+    if target.identity != session.target.identity:
+        raise WindowStateError("输入前发现会话窗口已被替换；拒绝改绑或重试")
+    if target.bounds != expected_bounds:
+        raise WindowStateError("输入前发现目标窗口几何已变化；需要显式 fit 后重新校准")
+    session.operations_since_audit += 1
+    session.last_audit_at = time.monotonic()
     diagnostic = (
-        f"session_id={session_id} session_state={session_state} "
-        f"session_age_ms={session_age_ms:.1f} "
-        f"expected_bounds={format_bounds(expected_bounds)} "
-        f"bound_bounds={format_bounds(bound_bounds)}"
+        f"session_id={session.id} route=background pid={target.pid} window={target.window_id} "
+        f"onscreen={target.onscreen} retry_requested={bool(retry)} bounds={format_bounds(target.bounds)}"
     )
-    if (
-        not retry
-        and session is not None
-        and session.bounds == expected_bounds
-        and session.operations_since_audit < SESSION_AUDIT_EVERY_OPERATIONS
-        and started_at - session.last_audit_at < SESSION_AUDIT_MAX_AGE_SECONDS
-    ):
-        session.operations_since_audit += 1
-        return "session", (time.monotonic() - started_at) * 1000, diagnostic
+    return "target_checked", (time.monotonic() - started_at) * 1000, diagnostic
 
-    mode = "full" if retry or session is None or session.bounds != expected_bounds else "audit"
+
+def _post_background_click(target: GameWindowTarget, x: int, y: int) -> dict[str, object]:
+    """将一次点击投递到绑定 PID/window；失败状态按结果未知处理，不重发。"""
     try:
-        if mode == "full":
-            focus_game_window(expected_bounds)
-        ensure_unchanged_game_window(expected_bounds)
-    except WindowStateError:
-        # A short-session check discovered a focus loss. Re-establish the
-        # calibrated game window before allowing the one normal retry path.
-        if mode != "audit":
-            raise
-        focus_game_window(expected_bounds)
-        ensure_unchanged_game_window(expected_bounds)
-        mode = "recovery"
-
-    if session is not None and session.bounds == expected_bounds:
-        session.operations_since_audit = 1
-        session.last_audit_at = time.monotonic()
-    return mode, (time.monotonic() - started_at) * 1000, diagnostic
+        payload = background_input.run(
+            "click-bound" if target.owner_connection_id > 0 else "click", target.pid, target.window_id, x, y,
+            target.bounds.x, target.bounds.y, target.bounds.width, target.bounds.height,
+            *([target.owner_connection_id] if target.owner_connection_id > 0 else []),
+        )
+    except background_input.NativeInputError as exc:
+        raise ClickOutcomeUnknown(f"background click outcome unknown; no retry: {exc}") from exc
+    if payload.get("click_post_called") is not True:
+        raise ClickOutcomeUnknown("background helper did not confirm a completed dispatch; no retry")
+    return payload
 
 
 def perform_click(
     x: int,
     y: int,
-    backend: str = "auto",
+    backend: str = "background",
     expected_bounds: Bounds | None = None,
     wait_after: bool = True,
     extra_wait_seconds: float | None = None,
 ) -> str:
+    """单次将点击发给绑定游戏窗；出现不确定结果时不重试、不回退。"""
     if expected_bounds is None:
         raise ClickDeliveryError("real clicks require calibrated game-window bounds")
-    failures = []
-    for attempt_index in range(2):
-        mode, preflight_ms, session_diagnostic = input_preflight(
-            expected_bounds,
-            retry=attempt_index > 0,
+    normalize_input_backend(backend)
+    mode, preflight_ms, session_diagnostic = input_preflight(expected_bounds)
+    if _cancel_check is not None:
+        _cancel_check()
+    target = _input_session.target if _input_session is not None else None
+    if target is None:
+        raise WindowStateError("后台输入会话没有绑定目标 window ID")
+    delivery_started_at = time.monotonic()
+    try:
+        payload = _post_background_click(target, x, y)
+    except Exception as exc:
+        reason = str(exc) or exc.__class__.__name__
+        log_operation(
+            "click", "unknown", f"backend=background point=({x},{y}) mode={mode} "
+            f"{session_diagnostic} preflight_ms={preflight_ms:.1f} "
+            f"deliver_ms={(time.monotonic() - delivery_started_at) * 1000:.1f} reason={reason}; no retry",
         )
-        for candidate in click_backend_candidates(backend):
-            if _cancel_check is not None:
-                _cancel_check()
-            delivery_started_at = time.monotonic()
-            clicked, reason = try_click_backend(candidate, x, y)
-            delivery_ms = (time.monotonic() - delivery_started_at) * 1000
-            if clicked:
-                reward_wait_detail = (
-                    f" post_reward_wait_ms={extra_wait_seconds * 1000:.1f}"
-                    if extra_wait_seconds is not None
-                    else ""
-                )
-                log_operation(
-                    "click",
-                    "success",
-                    f"backend={candidate} point=({x},{y}) mode={mode} {session_diagnostic} "
-                    f"preflight_ms={preflight_ms:.1f} deliver_ms={delivery_ms:.1f}{reward_wait_detail}",
-                )
-                if extra_wait_seconds is not None:
-                    reward_wait_started_at = time.monotonic()
-                    _wait(extra_wait_seconds)
-                    log_operation(
-                        "reward-wait",
-                        "success",
-                        f"minimum_ms={extra_wait_seconds * 1000:.1f} "
-                        f"post_reward_wait_actual_ms={(time.monotonic() - reward_wait_started_at) * 1000:.1f}",
-                    )
-                elif wait_after:
-                    wait_after_click()
-                return candidate
-            log_operation(
-                "click",
-                "failed",
-                f"backend={candidate} point=({x},{y}) mode={mode} {session_diagnostic} "
-                f"preflight_ms={preflight_ms:.1f} deliver_ms={delivery_ms:.1f} reason={reason}",
-            )
-            failures.append(f"{candidate}: {reason}")
-    raise ClickDeliveryError("click backend failed: " + "; ".join(failures))
+        if isinstance(exc, ClickDeliveryError):
+            raise
+        raise ClickDeliveryError(f"background click outcome unknown; no retry: {reason}") from exc
+    delivery_ms = (time.monotonic() - delivery_started_at) * 1000
+    log_operation(
+        "click", "posted", f"backend=background point=({x},{y}) mode={mode} {session_diagnostic} "
+        f"preflight_ms={preflight_ms:.1f} deliver_ms={delivery_ms:.1f} "
+        f"window={target.window_id} route=CGEventPostToPid; result=UI verification required",
+    )
+    if extra_wait_seconds is not None:
+        reward_wait_started_at = time.monotonic()
+        _wait(extra_wait_seconds)
+        log_operation(
+            "reward-wait", "success",
+            f"minimum_ms={extra_wait_seconds * 1000:.1f} "
+            f"post_reward_wait_actual_ms={(time.monotonic() - reward_wait_started_at) * 1000:.1f}",
+        )
+    elif wait_after:
+        wait_after_click()
+    return "background"
 
 
 def perform_dismiss_click(
@@ -928,37 +865,63 @@ def perform_drag(
     y2: int,
     expected_bounds: Bounds | None = None,
 ) -> None:
-    """Deliver one calibrated CoreGraphics drag and log its result."""
+    """中文输入步骤：一次将拖动序列投递到会话绑定 PID/window，不触碰全局鼠标。"""
     if expected_bounds is None:
         raise ClickDeliveryError("real drags require calibrated game-window bounds")
     mode, preflight_ms, session_diagnostic = input_preflight(expected_bounds)
     if _cancel_check is not None:
         _cancel_check()
+    target = _input_session.target if _input_session is not None else None
+    if target is None:
+        raise WindowStateError("后台拖动会话没有绑定目标 window ID")
     delivery_started_at = time.monotonic()
     try:
-        delivered = drag_cgclick_bin(x1, y1, x2, y2)
-    except Exception as exc:
-        reason = str(exc) or exc.__class__.__name__
+        payload = background_input.run(
+            "drag", target.pid, target.window_id, x1, y1, x2, y2,
+            target.bounds.x, target.bounds.y, target.bounds.width, target.bounds.height,
+        )
+    except background_input.NativeInputError as exc:
+        reason = str(exc)
         log_operation(
             "drag",
-            "failed",
-            f"backend=cgclick start=({x1},{y1}) end=({x2},{y2}) mode={mode} {session_diagnostic} "
-            f"preflight_ms={preflight_ms:.1f} deliver_ms={(time.monotonic() - delivery_started_at) * 1000:.1f} reason={reason}",
+            "unknown",
+            f"backend=background start=({x1},{y1}) end=({x2},{y2}) mode={mode} {session_diagnostic} "
+            f"preflight_ms={preflight_ms:.1f} deliver_ms={(time.monotonic() - delivery_started_at) * 1000:.1f} "
+            f"reason={reason}; no retry",
         )
-        raise ClickDeliveryError(f"drag backend failed: {reason}") from exc
-    if not delivered:
-        log_operation(
-            "drag",
-            "failed",
-            f"backend=cgclick start=({x1},{y1}) end=({x2},{y2}) mode={mode} {session_diagnostic} "
-            f"preflight_ms={preflight_ms:.1f} deliver_ms={(time.monotonic() - delivery_started_at) * 1000:.1f} reason=unavailable",
-        )
-        raise ClickDeliveryError("drag backend unavailable")
+        raise ClickOutcomeUnknown(f"background drag outcome unknown; no retry: {reason}") from exc
     log_operation(
         "drag",
-        "success",
-        f"backend=cgclick start=({x1},{y1}) end=({x2},{y2}) mode={mode} {session_diagnostic} "
-        f"preflight_ms={preflight_ms:.1f} deliver_ms={(time.monotonic() - delivery_started_at) * 1000:.1f}",
+        "posted",
+        f"backend=background start=({x1},{y1}) end=({x2},{y2}) mode={mode} {session_diagnostic} "
+        f"preflight_ms={preflight_ms:.1f} deliver_ms={(time.monotonic() - delivery_started_at) * 1000:.1f} "
+        f"result=UI verification required routes={len(payload.get('routes', []))}",
+    )
+
+
+def perform_scroll(x: int, y: int, lines: int, expected_bounds: Bounds | None = None) -> None:
+    """中文输入步骤：向绑定目标 PID/window 投递一次滚轮事件，不移动真实光标。"""
+    if expected_bounds is None:
+        raise ClickDeliveryError("real scrolls require calibrated game-window bounds")
+    mode, preflight_ms, session_diagnostic = input_preflight(expected_bounds)
+    if _cancel_check is not None:
+        _cancel_check()
+    target = _input_session.target if _input_session is not None else None
+    if target is None:
+        raise WindowStateError("后台滚动会话没有绑定目标 window ID")
+    delivery_started_at = time.monotonic()
+    try:
+        payload = background_input.run(
+            "scroll", target.pid, target.window_id, x, y, lines,
+            target.bounds.x, target.bounds.y, target.bounds.width, target.bounds.height,
+        )
+    except background_input.NativeInputError as exc:
+        raise ClickOutcomeUnknown(f"background scroll outcome unknown; no retry: {exc}") from exc
+    log_operation(
+        "scroll", "posted", f"backend=background point=({x},{y}) lines={lines} mode={mode} "
+        f"{session_diagnostic} preflight_ms={preflight_ms:.1f} "
+        f"deliver_ms={(time.monotonic() - delivery_started_at) * 1000:.1f} "
+        f"result=UI verification required routes={len(payload.get('routes', []))}",
     )
 
 
@@ -1093,124 +1056,53 @@ def run_reward_claim_cycle(
 
 
 def focus_game_window(bounds: Bounds) -> None:
-    """Focus the game immediately before a click and preserve calibration."""
-    focused = focus_game_window_at_start(expected_bounds=bounds)
-    if focused != bounds:
-        raise WindowStateError(
-            "focused game window changed after calibration: "
-            f"expected {bounds.x},{bounds.y} {bounds.width}x{bounds.height}; "
-            f"got {focused.x},{focused.y} {focused.width}x{focused.height}"
-        )
+    """兼容旧名字的只读目标校验；不会尝试改变前台或窗口层级。"""
+    target = prepare_input_target()
+    if target.bounds != bounds:
+        raise WindowStateError("后台目标几何与调用方期望不一致")
 
 
 def focus_game_window_at_start(expected_bounds: Bounds | None = None) -> Bounds:
-    """窗口校验坐标不一致时重新查找并聚焦一次，仍失败则停止。"""
-    try:
-        return _focus_game_window_at_start_once(expected_bounds)
-    except ClickError as exc:
-        if "focused game window does not match selected target" not in str(exc):
-            raise
-        print("游戏窗口聚焦校验不一致，重试一次", flush=True)
-        return _focus_game_window_at_start_once(expected_bounds)
+    """兼容旧启动入口，只读绑定后台目标并返回几何；不会抢前台。"""
+    target = prepare_input_target()
+    if expected_bounds is not None and target.bounds != expected_bounds:
+        raise WindowStateError("后台目标几何与启动期望不一致")
+    return target.bounds
 
 
-def _focus_game_window_at_start_once(expected_bounds: Bounds | None = None) -> Bounds:
-    """Raise and verify the game window before any action command runs."""
-    expected_match = ""
-    expected_match_end = ""
-    if expected_bounds is not None:
-        expected_match = (
-            f"if ((item 1 of p) as integer) = {expected_bounds.x} and "
-            f"((item 2 of p) as integer) = {expected_bounds.y} and "
-            f"((item 1 of s) as integer) = {expected_bounds.width} and "
-            f"((item 2 of s) as integer) = {expected_bounds.height} then"
-        )
-        expected_match_end = "end if"
-    script = f'''
-set searchErrorCount to 0
-set searchErrorText to ""
-tell application "System Events"
-  repeat with candidateProc in (application processes whose background only is false)
-    set candidateName to "unknown process"
-    try
-      set candidateName to name of candidateProc
-      repeat with candidateWindow in windows of candidateProc
-        if (name of candidateWindow) contains "向僵尸开炮" then
-          set p to position of candidateWindow
-          set s to size of candidateWindow
-          {expected_match}
-          set frontmost of candidateProc to true
-          try
-            perform action "AXRaise" of candidateWindow
-          on error raiseError number raiseNumber
-            try
-              set value of attribute "AXMain" of candidateWindow to true
-            on error mainError number mainNumber
-              error "could not focus 向僵尸开炮 window: AXRaise: " & raiseError & "; AXMain: " & mainError number mainNumber
-            end try
-          end try
-          delay 0.5
-          set p to position of candidateWindow
-          set s to size of candidateWindow
-          set candidateName to name of candidateProc
-          set candidateBundle to ""
-          try
-            set candidateBundle to bundle identifier of candidateProc
-          end try
-          return candidateName & tab & candidateBundle & tab & (item 1 of p) & tab & (item 2 of p) & tab & (item 1 of s) & tab & (item 2 of s)
-          {expected_match_end}
-        end if
-      end repeat
-    on error errMsg number errNum
-      if errMsg starts with "could not focus 向僵尸开炮 window:" then error errMsg number errNum
-      set searchErrorCount to searchErrorCount + 1
-      if searchErrorCount <= 5 or errNum is -1743 or errNum is -1719 or errNum is -25211 then
-        if searchErrorText is not "" then set searchErrorText to searchErrorText & " | "
-        set searchErrorText to searchErrorText & candidateName & ": " & errMsg & " (" & errNum & ")"
-      end if
-    end try
-  end repeat
-end tell
-if searchErrorCount > 0 then
-  error ("向僵尸开炮 window not found; window inspection errors=" & searchErrorText & " [count=" & searchErrorCount & "]")
-end if
-error "向僵尸开炮 window not found"
-'''
-    try:
-        target = parse_bounds(run_osascript(script))
-    except ClickError as exc:
-        raise _window_search_failure("定位并聚焦游戏窗口", exc) from exc
-    try:
-        snapshot = front_window_snapshot()
-    except ClickError as exc:
-        raise _window_search_failure("验证已聚焦游戏窗口", exc, snapshot_error=exc) from exc
-    focused = Bounds(
-        str(snapshot["app"]),
-        str(snapshot["bundle"]),
-        int(snapshot["x"]),
-        int(snapshot["y"]),
-        int(snapshot["width"]),
-        int(snapshot["height"]),
-    )
-    title = str(snapshot["title"])
-    if not looks_like_wechat(focused) or "向僵尸开炮" not in title:
-        raise _window_search_failure(
-            "验证并聚焦游戏窗口",
-            WindowStateError(
-                "game window did not become frontmost: "
-                f"title={title!r} "
-                f"app={snapshot.get('app')!r} bundle={snapshot.get('bundle')!r}"
-            ),
-            snapshot=snapshot,
-        )
-    if focused != target:
-        raise _window_search_failure(
-            "验证聚焦后的游戏窗口",
-            ClickError(
-                "focused game window does not match selected target: "
-                f"expected {target.x},{target.y} {target.width}x{target.height}; "
-                f"got {focused.x},{focused.y} {focused.width}x{focused.height}"
-            ),
-            snapshot=snapshot,
-        )
-    return target
+def click_cgclick_bin(x: int, y: int) -> bool:
+    """旧 helper 入口明确拒绝输入，防止被旧调用方触发全局 HID 事件。"""
+    raise ClickDeliveryError("旧全局输入 helper 已停用；请传入绑定的后台窗口目标")
+
+
+def scroll_cgclick_bin(x: int, y: int, lines: int) -> bool:
+    """旧滚动入口明确拒绝输入，避免无目标 PID 的滚轮事件。"""
+    raise ClickDeliveryError("旧全局滚动 helper 已停用；请传入绑定的后台窗口目标")
+
+
+def drag_cgclick_bin(x1: int, y1: int, x2: int, y2: int) -> bool:
+    """旧拖动入口明确拒绝输入，避免移动真实鼠标或投递全局 HID 事件。"""
+    raise ClickDeliveryError("旧全局拖动 helper 已停用；请传入绑定的后台窗口目标")
+
+
+def home_entry_point(name: str, position: int | None, bounds: Bounds) -> Tuple[int, int]:
+    """按首页左侧位置换算入口坐标；未指定时保留配置文件中的坐标。"""
+    action = ACTIONS[name]
+    if position is None:
+        return scale_point(action, bounds)
+    if position not in range(1, 9):
+        raise ClickError("首页入口位置必须为 1 到 8")
+    return scale_point(Action(action.x, (169, 230, 292, 354, 246, 306, 366, 425)[position - 1], action.desc), bounds)
+
+
+def prepare_home_entry(position: int | None, bounds: Bounds) -> None:
+    """首页列表先回到顶部；第 5–8 位按八个入口的布局滚到底。"""
+    if position is None or position == 1:
+        return
+    start = scale_point(Action(77, 220, "首页列表顶部"), bounds)
+    end = scale_point(Action(77, 435, "首页列表底部"), bounds)
+    perform_drag(*start, *end, bounds)
+    sleep_between(1.0)
+    if position >= 5:
+        perform_drag(*end, *start, bounds)
+        sleep_between(1.0)

@@ -1,4 +1,4 @@
-"""每日任务十二阶段编排、进度记录与失败恢复。"""
+"""每日任务十三阶段编排、进度记录与失败恢复。"""
 
 from __future__ import annotations
 
@@ -11,9 +11,11 @@ from .mechanical_shock import command_mechanical_shock
 from .battle_pass import command_battle_pass_daily
 from .armed import command_armed_descent
 from .mimic import command_mimic_card_library
+from .auction import command_auction_king
 from .home import command_calendar_claim, command_welfare_claim, command_mail_claim
 from .legion import command_legion_daily_rewards
-from .journey import command_journey_daily_rewards
+from .journey import command_journey_daily_rewards, command_character_synthesize
+from .auction import command_auction_king
 from .base import command_base_training_hall
 from .shop import command_shop_training_hall
 from .resume import DAILY_TASK_IDS, DAILY_TASK_TARGETS, print_task_selection, select_task_suffix
@@ -97,6 +99,9 @@ def run_daily_phase(
         if skipped_reason:
             return PhaseResult(name, "skipped", skipped_reason)
         return PhaseResult(name, "completed")
+    except ClickOutcomeUnknown:
+        # helper 超时或无效响应可能已经发送按下/释放；结果未知时停止阶段，不自动恢复点击。
+        raise
     except ClickDeliveryError as exc:
         recover_phase(progress, args)
         return PhaseResult(name, "recovered_failure", str(exc))
@@ -124,26 +129,16 @@ def print_daily_summary(results: list[PhaseResult], task_selection=None) -> None
 
 
 def command_daily_rewards(args: argparse.Namespace) -> int:
-    """每日奖励总任务：依次执行十二个阶段，保留旧 from-step 编号并支持 named resume。"""
+    """每日奖励总任务：依次执行十三个阶段，保留旧 from-step 编号并支持 named resume。"""
     from_task = getattr(args, "from_task", None)
     task_selection = select_task_suffix(DAILY_TASK_IDS, from_task, "daily-rewards")
     if from_task is not None:
         print_task_selection("daily-rewards", task_selection, dry_run=args.dry_run)
-    if args.mock_bounds:
+    if args.mock_bounds or args.dry_run:
         bounds = get_bounds(args)
-        validate_bounds(bounds, allow_mock=True)
+        validate_bounds(bounds, allow_mock=bool(args.mock_bounds))
     else:
-        snapshot = front_window_snapshot()
-        status = classify_snapshot(snapshot)
-        if status != "game_ready":
-            raise WindowStateError(
-                "game window is not ready: "
-                f"{status} title={snapshot.get('title')!r} "
-                f"app={snapshot.get('app')!r} bundle={snapshot.get('bundle')!r}"
-            )
-        bounds = fit_game_window() if args.fit else ensure_valid_game_bounds(get_bounds(args))
-        validate_bounds(bounds, allow_mock=False)
-        bind_input_session(bounds)
+        bounds = prepare_command_bounds(args)
 
     phase_values = {
         **vars(args),
@@ -188,9 +183,11 @@ def command_daily_rewards(args: argparse.Namespace) -> int:
     }
     phase_args = argparse.Namespace(**phase_values)
 
-    # 完整流程在巡逻后依次执行机械震荡、武装降临、拟态牌库和通行证；旧 from-step 仍从日历开始。
+    # 完整流程在巡逻后依次执行竞拍、机械震荡、武装降临、拟态牌库和通行证；旧 from-step 仍从日历开始。
     phases: tuple[tuple[str, Callable[[argparse.Namespace], int]], ...] = (
         ("patrol", command_patrol_full_from_home),
+        # 巡逻结束后先执行竞拍之王，领取任务并购买指定金币商品。
+        ("auction_king", command_auction_king),
         ("mechanical_shock", command_mechanical_shock),
         ("armed_descent", command_armed_descent),
         ("mimic_card_library", command_mimic_card_library),
@@ -202,6 +199,7 @@ def command_daily_rewards(args: argparse.Namespace) -> int:
         ("journey", command_journey_daily_rewards),
         ("base", command_base_training_hall),
         ("shop", command_shop_training_hall),
+        ("character", command_character_synthesize),
     )
     selected_phase = None
     selected_local_task = None

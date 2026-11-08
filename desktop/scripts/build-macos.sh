@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# 一次性生成 macOS 点击 helper、Python sidecar、Web 资源与 .app 包。
+# 一次性生成 macOS 后台输入 helper、Python sidecar、Web 资源与 .app 包。
 DESKTOP_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$DESKTOP_ROOT"
 
@@ -50,10 +50,10 @@ npm run tauri -- build --bundles app
 # Tauri 将 bundle 暂存于 target；唯一保留的交付包固定在 release。
 APP_SOURCE="$DESKTOP_ROOT/src-tauri/target/release/bundle/macos/向僵尸开炮日常助手.app"
 APP_RELEASE_DIR="$DESKTOP_ROOT/release"
-APP_RELEASE="$APP_RELEASE_DIR/向僵尸开炮日常助手.app"
+APP_RELEASE_APP="$APP_RELEASE_DIR/向僵尸开炮日常助手.app"
 mkdir -p "$APP_RELEASE_DIR"
-rm -rf "$APP_RELEASE"
-ditto "$APP_SOURCE" "$APP_RELEASE"
-bash "$DESKTOP_ROOT/scripts/sign-macos.sh" "$APP_RELEASE"
-rm -rf "$APP_SOURCE"
-echo "构建完成：$APP_RELEASE"
+# ditto 会合并已有目录；先删除本 worktree 的旧发布副本，避免保留已淘汰的资源文件。
+rm -rf "$APP_RELEASE_APP"
+ditto "$APP_SOURCE" "$APP_RELEASE_APP"
+bash "$DESKTOP_ROOT/scripts/sign-macos.sh" "$APP_RELEASE_APP"
+echo "构建完成：$APP_RELEASE_APP"

@@ -1,13 +1,16 @@
 ---
 name: zombie-fire-daily
-description: Operate the macOS WeChat mini game 向僵尸开炮 daily routine with low-token calibrated local clicks plus Computer Use verification. Use when Codex should claim free red-dot rewards, patrol income, normal or ad-based 快速巡逻, 日历/邮件/通行证/福利/军团/商城 rewards, or repeat the game's daily chores while avoiding paid or ambiguous actions.
+description: Operate the macOS WeChat mini game 向僵尸开炮 daily routine with calibrated background window-local input plus Computer Use verification. Use when Codex should claim free red-dot rewards, patrol income, normal or ad-based 快速巡逻, 日历/邮件/通行证/福利/军团/商城 rewards, or repeat the game's daily chores while avoiding paid or ambiguous actions.
 ---
 
 # 向僵尸开炮日常
 
 Use `computer-use` for startup verification, risk checks, ad completion checks,
 and recovery. Use the bundled fixed-click helper for known safe, repeated
-actions:
+actions. Its macOS live path binds one unique, open, non-minimized game window
+by process and window ID. That window may sit on another Space; helper input
+does not activate it or move the global pointer. Do not treat clicks as proof
+that a reward succeeded, and preserve each task's visible-state gates:
 
 ```bash
 python3 /Users/paul/.codex/skills/zombie-fire-daily/scripts/zombie_click.py list
@@ -43,29 +46,32 @@ python3 /Users/paul/.codex/skills/zombie-fire-daily/scripts/zombie_click.py base
 python3 /Users/paul/.codex/skills/zombie-fire-daily/scripts/zombie_click.py base-training-hall-shop
 python3 /Users/paul/.codex/skills/zombie-fire-daily/scripts/zombie_click.py shop-training-hall
 python3 /Users/paul/.codex/skills/zombie-fire-daily/scripts/zombie_click.py journey-purifier-recruit
+python3 /Users/paul/.codex/skills/zombie-fire-daily/scripts/zombie_click.py character-synthesize --dry-run
 ```
 
 The helper maps the normal `508x949` Computer Use coordinate space to the
-current front WeChat window. It aborts when the front app, window size, or
-aspect ratio does not look like the game window.
+unique game window. It aborts when the title, process, window ID, visibility,
+minimized state, or geometry cannot identify a single safe target. `--fit`
+uses Accessibility to set the calibrated location and size, then rediscovers
+the target without activating it.
 
 ### Coordinate mapping (verified on macOS WeChat)
 
 Computer Use screenshot/click coordinates are relative to the captured game
 window. `Action` coordinates use that same canonical `508x949` window-local
-space. CoreGraphics clicks require global screen coordinates, so the helper
-adds the calibrated window origin exactly once:
+space. The native helper scales the point to window-local coordinates and tags
+the event for the selected window; it does not add the screen origin or move
+the global pointer:
 
 ```text
-screen_x = bounds.x + round(action.x * bounds.width / 508)
-screen_y = bounds.y + round(action.y * bounds.height / 949)
+window_x = round(action.x * bounds.width / 508)
+window_y = round(action.y * bounds.height / 949)
 ```
 
-For the fitted window `bounds=(2,33,508,949)`, Computer Use target `(358,513)`
-is represented as `Action(358,513)` and delivered to CoreGraphics at
-`(360,546)`. Do not manually add the title-bar offset to an `Action` value;
-`scale_point()` adds the window origin when producing the final screen point.
-Use `dry-run click <action>` to inspect both values before a live click.
+For a `508x949` target, Computer Use target `(358,513)` is represented as
+`Action(358,513)` and delivered at window-local `(358,513)`. Do not manually
+add a title-bar offset or screen origin. Use `dry-run click <action>` to
+inspect the mapped point before a live click.
 
 Every helper click waits a random `0.8` to `1.0` seconds before the next helper
 operation, except the Deep Abyss challenge reward dismissal before `abyss_pause`,
@@ -74,12 +80,13 @@ click flows.
 Reward-popup dismiss clicks do not add a fixed post-dismiss wait; any needed
 transition delay must come from the surrounding business wait.
 
-Every click backend uses the same complete tap semantics: move to the target,
-press, hold for 80 ms, then release with click-state `1`. By default, the
-helper uses the persistent CoreGraphics `cgclick` helper. The legacy
-`--backend system-events` selector is retained for compatibility but delegates
-to that same complete CoreGraphics tap because System Events only exposes an
-atomic click action.
+The helper sends a window-local press/hold/release sequence through the native
+`zombie_background_input` helper. Historical `--backend` values map to this
+single background mode; no foreground, global HID, or System Events fallback
+is available. The runtime verifies `zombie-background-input/v1` capabilities
+for each operation. This path depends on macOS private SPI
+`CGEventSetWindowLocation`; if the symbol or required capability is missing,
+input stops, and a macOS update may require revalidation.
 
 ## Operating Mode
 
@@ -89,9 +96,8 @@ atomic click action.
 - For patrol-truck-only tasks, do not use Computer Use screenshots at startup,
   during the patrol run, or after completion. Use `bounds --fit` as the shell
   preflight, then `patrol-full-from-home`; count the run as script-attempted
-  unless the helper fails closed. Do not use `state` as that shell preflight:
-  it observes the current foreground app and can report the terminal instead
-  of the game.
+  unless the helper fails closed. `state` and `bounds` inspect the game target,
+  not the foreground app.
 - When the user explicitly asks for no screenshots, use only `state`, `bounds`,
   dry-runs, and scripted helper clicks. Do not call Computer Use screenshots for
   that run; fail closed if a step cannot be represented as a known script click.
@@ -109,8 +115,8 @@ atomic click action.
   visible reward popup, an explicit completion state, or a count decrement seen
   at the next required verification point.
 - For a standard daily run, prefer this low-token order after the startup gate:
-  patrol -> gated 机械震荡 -> gated 武装降临 -> gated 拟态牌库 ->
-  battle pass / work-plan sign-in -> calendar -> welfare cluster -> shop inspection -> legion. Capture once per entered surface, then use fixed
+  patrol -> gated 机械震荡 -> battle pass / work-plan sign-in -> gated 武装降临 ->
+  gated 拟态牌库 -> calendar -> welfare cluster -> shop inspection -> legion. Capture once per entered surface, then use fixed
   clicks for known free claim buttons and reward dismissal. In legion, capture
   at most once on the legion hub and once on the foreign-challenge page unless a
   verified free reward is already open.
@@ -138,15 +144,11 @@ atomic click action.
   the current game screen. Before live execution, inspect each gated page in
   Computer Use and update its shared command value when the visible state or
   count differs.
-- The standalone `mechanical-shock` CLI uses fixed defaults `checked`, `3`, and
-  `available`; explicit flags override them. These are assumptions, not
-  observations of the current game screen. Check the page before a live run and
-  pass the observed values when they differ. `daily-rewards` still leaves its
-  mechanical-shock gates unset unless supplied, so the phase safely skips when
-  any are missing. Other direct CLI gates retain their existing skip behavior.
-- The macOS permission notice collapses only when both Accessibility and
-  System Events Automation report `granted` without a read error. Unknown,
-  denied, timed-out, or failed checks remain visible.
+- Direct `zombie_click.py` CLI commands retain their safe gate behavior: an
+  omitted status or claim count remains unset and the gated task skips. App
+  form defaults do not change the CLI parser defaults.
+- The macOS permission notice collapses when Accessibility is granted without
+  a read error. Live background input does not require System Events Automation.
 
 ## Safety
 
@@ -161,9 +163,8 @@ atomic click action.
   task rows. Pass these observations as `--skip-animation-state`,
   `--free-draw-state`, and `--task-claims`; for `daily-rewards`, use the
   `--armed-` prefixed forms. For direct CLI use, these are explicit per-run
-  overrides; the standalone CLI defaults are `checked`, `available`, and 3.
-  These are assumptions, not observations. The App uses the same form defaults,
-  so compare them with the current
+  evidence gates; missing values skip the phase. In the App, the saved form
+  defaults are `checked`, `available`, and 3, so compare them with the current
   page and edit the shared command parameter before live execution when needed.
 - The task list rearranges after claims. Each confirmed claim click targets the
   current first claim row, waits for refresh, and dismisses its reward before
@@ -180,19 +181,16 @@ atomic click action.
   confirmed number of current first task rows, dismisses each reward, then
   opens the top-right reward page and uses its green free one-click button;
   never click adjacent paid choices.
-- For 机械震荡, the standalone CLI defaults to animation `checked`, task count
-  `3`, and mech-fight claim `available`; these fixed assumptions can be
-  overridden with `--mechanical-shock-skip-animation-state`,
-  `--mechanical-shock-task-claims` (0 through 3), and
-  `--mechanical-shock-mech-fight-claim-state`. Check the current page before a
-  live run and override any value that differs. `daily-rewards` still requires
-  all three flags from current-page observations; missing values safely skip
-  the phase and make the daily result `partial`. The App form defaults are the
-  same and also must be compared with the current page. The task clicks the
-  animation box only for `unchecked`, claims the supplied number of current
-  first task rows, and uses the mech-fight one-click claim only for
-  `available`. Close the task list, open the bottom-right 机甲械斗 tab, then use
-  `back_bottom_left` to return to game Home.
+- For 机械震荡, pass this-run observations as
+  `--mechanical-shock-skip-animation-state`, `--mechanical-shock-task-claims`
+  (0 through 3), and `--mechanical-shock-mech-fight-claim-state`. Missing CLI
+  values safely skip this phase and make the daily result `partial`; the App
+  form defaults are checked/available/3 and must be compared with the current
+  page. Click the animation
+  box only when it is currently unchecked, claim only the confirmed current
+  first task rows, and use the mech-fight one-click claim only when it is
+  currently available. Close the task list, open the bottom-right 机甲械斗 tab,
+  then use `back_bottom_left` to return to game Home.
 - On the verified patrol panel, `快速巡逻 x5` is the normal free quick-patrol
   button state, not a paid/currency cost. This exception applies only after the
   patrol panel is visible and the quick-patrol count is shown.
@@ -210,8 +208,8 @@ atomic click action.
 1. Run `open -b com.tencent.flue.WeApp`.
 2. For patrol-truck-only tasks, do not call Computer Use. Run helper
    `bounds --fit`; continue only when it succeeds, then run
-   `patrol-full-from-home`. Do not gate this shell flow on `state`, because it
-   can observe the terminal as the foreground app.
+   `patrol-full-from-home`. `state` and `bounds` inspect the unique game window,
+   even when another app is in front.
 3. For non-patrol tasks, call `mcp__computer_use.get_app_state({"app":"微信"})`
    before any click and continue only when the window is `向僵尸开炮`.
 4. Run helper `state`; continue fixed clicking only when it returns
@@ -288,8 +286,8 @@ click the quick-patrol `+`.
 
 ## Armed Descent
 
-Use this route only after comparing the three current-run states with the
-defaults described in Safety. Example standalone command with overrides:
+Use this route only with the three current-run Computer Use gates described in
+Safety. Example standalone command:
 
 ```bash
 python3 /Users/paul/.codex/skills/zombie-fire-daily/scripts/zombie_click.py armed-descent --skip-animation-state checked --free-draw-state available --task-claims 2
@@ -333,35 +331,26 @@ during an ad or claim popup stops later phases when the page is uncertain.
 
 ## Mechanical Shock
 
-Run the standalone command without flags to use the fixed `checked`/`3`/`available`
-assumptions, or provide explicit flags to override them. Check the current page
-before live execution; the defaults are not observations of its state.
-
-```bash
-python3 /Users/paul/.codex/skills/zombie-fire-daily/scripts/zombie_click.py mechanical-shock
-```
-
-To override values for a different page state, pass all three flags. For
-example:
+Use this route with all three current-run page observations:
 
 ```bash
 python3 /Users/paul/.codex/skills/zombie-fire-daily/scripts/zombie_click.py mechanical-shock --mechanical-shock-skip-animation-state unchecked --mechanical-shock-task-claims 2 --mechanical-shock-mech-fight-claim-state claimed
 ```
 
+The example values must match the current page; they are not remembered defaults.
 The task enters 机械震荡 from Home, clicks the skip-animation box only when the
-selected value is `unchecked`, and opens the task list. It claims the supplied
-count (0 through 3) from the current first row, using one shared reward cycle
-per row, then closes the task modal. It opens the bottom-right 机甲械斗 tab and
-uses the one-click claim only when the selected value is `available`. Finally,
-it uses `back_bottom_left` to return to game Home. Daily mode accepts the same
-three gate flags but does not apply these standalone defaults; missing flags
-mark the run partial.
+current observation says unchecked, and opens the task list. It claims only the
+confirmed count (0 through 3) from the current first row, using one shared
+reward cycle per row, then closes the task modal. It opens the bottom-right
+机甲械斗 tab and uses the one-click claim only when the current observation is
+`available`; `claimed` skips that click. Finally, it uses `back_bottom_left` to
+return to game Home. Daily mode accepts the same three gate flags and marks the
+run partial when the phase has to be skipped.
 
 ## Battle Pass
 
-The standalone command defaults both states to `available` as fixed assumptions,
-not page observations. Override them when the current page differs. Use the
-`--pass-` prefixed forms to supply observations to `daily-rewards`:
+For direct CLI use, pass two current-run observations to the standalone
+command, or use their `--pass-` prefixed forms with `daily-rewards`:
 
 ```bash
 python3 /Users/paul/.codex/skills/zombie-fire-daily/scripts/zombie_click.py battle-pass-daily --free-claim-state available --work-plan-sign-state available
@@ -372,21 +361,15 @@ The task enters 通行证 from Home and clicks only the green free `一键领取
 the sign-in row for the local weekday: Monday through Friday use the five
 row-specific actions, Saturday uses the existing `work_plan_sign` action, and
 Sunday first makes one downward-page scroll before using its own
-`work_plan_sign_day7` action. `--work-plan-sign-state available` is required before it clicks; a
-missing gate skips only that click and marks the task partial, while `claimed`
+`work_plan_sign_day7` action. Standalone and daily commands default the pass and
+work-plan states to `available` as assumptions; `claimed`
 never clicks. Each successful claim uses the shared
-`run_reward_claim_cycle`. After the work plan, open 牌海列阵, wait one second,
-claim its green free one-click reward with the same cycle and return Home.
-Standalone `battle-pass-daily` assumes `--card-sea-claim-state available` by default;
-use `claimed` to skip it. Daily mode requires `--pass-card-sea-claim-state available`;
-missing state skips this claim and marks the phase partial.
-The dismissal uses the page's left margin to avoid the adjacent paid buttons;
-that dismissal point has not yet been validated against a live reward popup.
+`run_reward_claim_cycle` before returning Home.
 
 The weekday rows use the current 508x949 page layout at x≈387 and y≈335, 435,
 535, 635, and 735 for Monday through Friday; Saturday reuses the existing
 `(387,844)` action. The Sunday scroll follows the left edge from `(63,840)` to
-`(63,740)` once, then targets `(387,834)`. These Sunday drag points are visual
+`(63,740)` once, then targets `(387,844)`. These Sunday drag points are visual
 layout estimates from the current page, not live-validated helper behavior.
 Never click the ¥30/¥98 offers, ¥12 options, purple make-up sign-ins, or any
 other paid or ambiguous control.
@@ -403,14 +386,13 @@ It performs the complete patrol route, gated 机械震荡, 通行证, the gated 
 routes, calendar free-gift claim, welfare free reward dismissal, mail claim,
 legion daily-rewards route, then the Journey gold/wood resource claim. The command
 validates and calibrates the game window once before the first action, then
-preserves those bounds for all twelve phases. Missing pass gates skip only the
+preserves those bounds for all thirteen phases. Missing pass gates skip only the
 corresponding claim; missing mechanical-shock, armed, or mimic gates skip that phase. The run
 continues later phases and reports `partial` when a required gate is missing.
-These missing-gate rules describe `daily-rewards`; its mechanical-shock gates
-remain unset unless supplied. The standalone `mechanical-shock` CLI uses the
-fixed defaults documented above. The Desktop App sends its saved shared command
-parameters to the matching daily phases; its form defaults are documented above
-and should be checked against the current page before a live run.
+These missing-gate rules describe direct CLI calls. The Desktop App sends its
+saved shared command parameters to the matching daily phases; its form defaults
+are documented above and should be checked against the current page before a
+live run.
 
 To resume a new run after a prior phase was recovered or stopped, pass
 `--from-step N`: the legacy mapping remains `1=patrol`, `2=calendar`,
@@ -427,7 +409,7 @@ For a business-task boundary, use `--from-task ID`. The daily command accepts:
 | --- | --- |
 | `patrol.claim` | Home; this task opens the patrol panel |
 | `patrol.quick_patrol`, `patrol.ad_patrol` | Patrol panel |
-| `mechanical.shock` | Home; for `daily-rewards`, confirm the animation checkbox, claimable task count (0 through 3), and mech-fight one-click state, then pass all three `--mechanical-shock-*` gates |
+| `mechanical.shock` | Home; confirm the animation checkbox, claimable task count (0 through 3), and mech-fight one-click state, then pass all three `--mechanical-shock-*` gates |
 | `pass.daily` | Home; confirm the green one-click claim and today's direct-free sign-in state on the current pages |
 | `armed.descent` | Home; confirm the animation checkbox, free-draw state, and claimable task count with Computer Use, then pass all three `--armed-*` gates |
 | `mimic.card_library` | Home; confirm the animation checkbox, free-draw state, claimable task count, and red-dot one-click state with Computer Use, then pass all four `--mimic-*` gates |
@@ -440,6 +422,7 @@ For a business-task boundary, use `--from-task ID`. The daily command accepts:
 | `base.battlefield_contest`, `base.element_trial` | Training-hall list; the command scrolls to the bottom before the task unless `--skip-scroll` is set, in which case the list must already be at the bottom |
 | `shop.resource_gold` | Home |
 | `shop.special_pack_gold` | Special-pack shop page |
+| `character.role` | Role page; the final daily task opens one-click synthesis and dismisses its result popup |
 
 For example, `daily-rewards --from-task legion.shop_purchases` starts at the
 Legion shop task, then continues with Legion journey gifts and every later
@@ -448,9 +431,9 @@ daily phase. The summary reports skipped IDs and the remaining task suffix.
 entry page for every accepted ID. A resume plan, including `--dry-run`, prints
 the selected ID's required entry page without clicking or dragging.
 
-To resume specifically at 机械震荡, 武装降临, or 拟态牌库 with `daily-rewards`,
-start from Home and pass that task's current Computer Use observations.
-机械震荡 needs three gates, 武装降临 needs three, and 拟态牌库 needs four. For example:
+To resume specifically at 机械震荡, 武装降临, or 拟态牌库, start from Home
+and pass that task's current Computer Use observations. 机械震荡 needs three
+gates, 武装降临 needs three, and 拟态牌库 needs four. For example:
 
 ```bash
 python3 /Users/paul/.codex/skills/zombie-fire-daily/scripts/zombie_click.py daily-rewards --from-task armed.descent --armed-skip-animation-state checked --armed-free-draw-state claimed --armed-task-claims 0
@@ -475,9 +458,9 @@ To resume at 通行证, start from Home and use the current page observations:
 python3 /Users/paul/.codex/skills/zombie-fire-daily/scripts/zombie_click.py daily-rewards --from-task pass.daily --pass-free-claim-state claimed --pass-work-plan-sign-state available
 ```
 
-The standalone `battle-pass-daily` CLI command defaults both states to
-`available`; pass `claimed` for a state already claimed. In `daily-rewards`,
-an omitted state skips its click. The App uses its saved shared `available` form
+The standalone `battle-pass-daily` CLI command uses the same observations
+without the `--pass-` prefixes. If either CLI state is unknown, leave that gate
+empty so its click is skipped. The App uses its saved shared `available` form
 default, which is configuration and not evidence about the current screen.
 
 The independently runnable composite commands also accept local IDs:
@@ -498,8 +481,7 @@ For example, use `legion-daily-rewards --from-task shop` or
 `base-training-hall --from-task element_trial`. A selected repeated batch starts
 at its first iteration and uses its configured count; it does not resume inside
 the batch. Earlier tasks are skipped without checking whether they succeeded.
-The play-shop `skill_manual` purchase runs after `base_materials` and shares
-that suffix, so it has no independent resume ID.
+The play-shop `skill_manual` purchase remains disabled, so it has no resume ID.
 
 One failed click delivery is retried once after re-focusing the calibrated game
 window. If delivery still fails after a known phase entry, the helper uses only
@@ -510,7 +492,7 @@ visual proof of every reward claim. Game-window, login, geometry, failed
 cleanup, and an ad that does not return to the calibrated game remain fatal and
 stop the command without speculative clicks.
 
-Use `--dry-run` with `--mock-bounds 2,33,508,949` to inspect all twelve flows
+Use `--dry-run` with `--mock-bounds 2,33,508,949` to inspect all thirteen flows
 without focusing a game window, clicking, or sleeping. It retains the existing
 defaults: three normal patrols, five patrol-ad attempts, and two legion sweeps.
 
@@ -630,11 +612,11 @@ visible and safe.
 ### Training Hall Play-Shop Purchase Subtask
 
 Use `base-training-hall-shop` when already on the training hall page. It opens
-玩法商店 and purchases 基地熔粉, 枪械图纸, 基建耗材, then the 随机技能手册
-from the 军团玩法 tab, each at maximum quantity. It dismisses each reward popup
-and closes each purchase modal, then closes the play shop. The route uses the
-battlefield bottom drag and horizontal tab-strip drag before entering the
-requested tabs. Only run it after verifying all four visible purchase actions
+玩法商店 and purchases the enabled 基地熔粉, 枪械图纸, and 基建耗材 entries at
+maximum quantity, dismisses each reward popup and closes each purchase modal,
+then closes the play shop. The 随机技能手册 entry remains disabled. The route
+uses the battlefield bottom drag and horizontal tab-strip drag before entering
+the requested tabs. Only run it after verifying the visible purchase actions
 are direct-cost and safe.
 
 ### Global Expedition Subtask
@@ -723,6 +705,13 @@ gold/wood collection first and then this subtask. Stop instead of running it if
   switch away from `资源`, do one Computer Use navigation click and update the
   helper coordinate. Do not spend extra screenshots probing shop tabs.
 
+## Character Synthesis
+
+`character-synthesize` is the final daily task. It enters the bottom 角色 tab,
+opens 一键合成, clicks 合成 once, and uses the shared `reward_dismiss` action on
+the resulting reward popup. The 合成 action may consume eligible inventory
+items; run only when that merge is intended. The task supports `--dry-run`.
+
 ## Completion Report
 
 Report material outcomes only: patrol income, normal quick-patrol count,
@@ -733,3 +722,9 @@ and total token usage from `functions.get_goal` / `update_goal` when available.
 ## 霍尔的藏书馆
 
 征途每日任务顺序为资源领取 → 净化者招募 → 霍尔的藏书馆。独立命令为 `journey-library`。进入征途右侧藏书馆，打开左上角任务，免费一键领取并复用奖励关闭流程，然后关闭任务窗口、左下角返回征途。2026-11-02 实机确认任务窗口关闭按钮位于右上角；不点击抽取。
+
+## 竞拍之王
+
+巡逻之后执行 `auction-king`：进入竞拍之王、任务一键领取并关闭奖励与任务窗口，再进入商城打开首行“天庭御符”的购买框，复用玩法商店的最大数量、金币确认、关闭奖励和购买框流程，最后关闭商城并返回首页。此任务不操作跳过动画。2026-11-03 页面显示首行价格为 100000 活动金币、每日限购 1 次；运行前必须确认当前首行商品、价格和可购买状态仍符合用户要求。若商品或价格不符，跳过此任务。`--auction-entry-position` 与桌面配置共用，首页位置参数可选 1–8；第 5–8 位先将列表滚到底，坐标按首页共 8 个入口（含顶部横幅）计算，活动数量变化时须重新确认排列。其他首页左侧入口参数使用同一规则。
+
+2026-11-03 实机滚动校准：左侧列表从顶部向上拖动 `(77,435) → (77,220)` 可到当前列表底部；当时总共 8 个入口（含固定顶部横幅），底部第 5–8 位分别约在 y=246、306、366、425。列表总数变化会改变底部位置，自动定位以总共 8 个入口为前提；第 9 位不提供。
