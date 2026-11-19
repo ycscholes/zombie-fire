@@ -1,0 +1,336 @@
+#!/usr/bin/env python3
+"""后台输入隔离性验证：证明绑定、单次投递以及整链运行都不抢前台和真实鼠标。
+
+三种模式（默认只读，全部不做全局 HID 投递）：
+  1) 只读核验：枚举唯一游戏窗并连续采样前台应用与光标，确认绑定动作本身无副作用。
+  2) 单次投递：额外向绑定窗口投递一次点击，核对点击前/按下/松开三个快照的
+     前台 PID、光标坐标和全局左键状态是否保持不变。
+  3) 整链监控：在子命令运行期间后台采样，用于确认完整任务链没有抢走前台或跳光标。
+
+判定口径参考 Codex Computer Use 的后台投递路径：
+  CGEventSetWindowLocation 定向 + CGEventPostToPid，不调用窗口激活、不 warp 全局光标。
+  因此合格标准是：frontmost 不切换、光标位移 <= 1px、全局左键状态始终为释放。
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import math
+import subprocess
+import sys
+import threading
+import time
+from pathlib import Path
+from typing import Any, Dict, List, Optional, Tuple
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+import zombie_background_input as native  # noqa: E402
+
+GAME_TITLE = "向僵尸开炮"
+# 光标位移判定阈值：后台投递不应产生任何真实光标移动，留 1px 容忍采样抖动。
+POINTER_DRIFT_TOLERANCE_PX = 1.0
+LEFT_BUTTON_FIELDS = (
+    "left_button_hid_system_state_read_only",
+    "left_button_combined_session_state_read_only",
+)
+
+
+class IsolationBlocked(RuntimeError):
+    """环境不满足验证条件（无唯一游戏窗、helper 不兼容等），不是隔离性失败。"""
+
+
+def _inspect() -> Dict[str, Any]:
+    """只读枚举窗口并返回前台/光标快照，不激活任何窗口。"""
+    return native.run("inspect")
+
+
+def _select_target(payload: Dict[str, Any]) -> Dict[str, Any]:
+    """从只读清单中挑出唯一的游戏窗口；不唯一或多匹配一律停止。"""
+    windows = [row for row in payload.get("windows") or [] if isinstance(row, dict)]
+    matches = [
+        row for row in windows
+        if GAME_TITLE in str(row.get("title") or "")
+        and bool(row.get("minimized_known"))
+        and not bool(row.get("minimized"))
+        and int(row.get("window_id") or 0) > 0
+    ]
+    if len(matches) != 1:
+        raise IsolationBlocked(
+            f"需要恰好一个打开且未最小化的{GAME_TITLE}窗口，实际匹配 {len(matches)} 个；"
+            "请先打开游戏窗口再验证"
+        )
+    return matches[0]
+
+
+def _cursor(sample: Dict[str, Any]) -> Tuple[float, float]:
+    cursor = sample.get("cursor") or {}
+    return float(cursor.get("x", 0.0)), float(cursor.get("y", 0.0))
+
+
+def _drift(samples: List[Dict[str, Any]], baseline: Tuple[float, float]) -> float:
+    """返回相对基线的最大光标欧氏位移。"""
+    worst = 0.0
+    for sample in samples:
+        x, y = _cursor(sample)
+        worst = max(worst, math.hypot(x - baseline[0], y - baseline[1]))
+    return worst
+
+
+def _front_switches(samples: List[Dict[str, Any]], baseline_pid: int) -> List[int]:
+    """列出与基线不同的前台 PID 序列，去重保序。"""
+    seen: List[int] = []
+    for sample in samples:
+        pid = int(sample.get("frontmost_pid") or 0)
+        if pid != baseline_pid and pid not in seen:
+            seen.append(pid)
+    return seen
+
+
+def _left_button_pressed(samples: List[Dict[str, Any]]) -> List[str]:
+    """挑出任意被判定为按下的全局左键采样，用于发现全局 HID 污染。"""
+    pressed: List[str] = []
+    for sample in samples:
+        phase = str(sample.get("phase") or "sample")
+        for field in LEFT_BUTTON_FIELDS:
+            if sample.get(field) is True:
+                pressed.append(f"{phase}:{field}")
+    return pressed
+
+
+def _sample_series(count: int, interval: float) -> List[Dict[str, Any]]:
+    """连续只读采样，每次独立调用 helper，避免长驻进程改变输入状态。"""
+    series: List[Dict[str, Any]] = []
+    for index in range(max(1, count)):
+        if index:
+            time.sleep(max(0.0, interval))
+        payload = _inspect()
+        sample = {
+            "phase": f"read{index + 1}",
+            "frontmost_pid": (payload.get("frontmost") or {}).get("pid"),
+            "frontmost_bundle": (payload.get("frontmost") or {}).get("bundle"),
+            "cursor": payload.get("cursor") or {},
+        }
+        series.append(sample)
+    return series
+
+
+def _post_click(
+    target: Dict[str, Any], x: int, y: int
+) -> Dict[str, Any]:
+    """向绑定窗口投递一次点击；坐标必须是屏幕全局坐标。
+
+    owner_connection_id > 0 时走 click-bound（严格校验绑定 owner），
+    否则退回 click（仍按 PID/window 定向，但不校验 owner 连接）。
+    """
+    pid = int(target["pid"])
+    window_id = int(target["window_id"])
+    bounds = (
+        int(target["x"]), int(target["y"]),
+        int(target["width"]), int(target["height"]),
+    )
+    owner_id = int(target.get("owner_connection_id") or 0)
+    if owner_id > 0:
+        return native.run("click-bound", pid, window_id, x, y, *bounds, owner_id)
+    return native.run("click", pid, window_id, x, y, *bounds)
+
+
+def _global_point(target: Dict[str, Any], raw: str, local: bool) -> Tuple[int, int]:
+    """把用户给出的坐标换算成 helper 需要的屏幕全局坐标。"""
+    try:
+        x_text, y_text = raw.split(",", 1)
+        x, y = int(x_text), int(y_text)
+    except (ValueError, AttributeError) as exc:
+        raise IsolationBlocked(f"坐标格式应为 X,Y：{raw!r}") from exc
+    if not local:
+        return x, y
+    return int(target["x"]) + x, int(target["y"]) + y
+
+
+def _verdict(
+    baseline: Dict[str, Any],
+    samples: List[Dict[str, Any]],
+    *,
+    clicked: bool,
+    click_payload: Optional[Dict[str, Any]],
+) -> Dict[str, Any]:
+    """汇总隔离性判定；任一硬指标不满足即 fail。"""
+    baseline_pid = int((baseline.get("frontmost") or {}).get("pid") or 0)
+    baseline_cursor = _cursor(baseline)
+    click_samples = list((click_payload or {}).get("samples") or [])
+    all_samples = [*samples, *click_samples]
+    switches = _front_switches(all_samples, baseline_pid)
+    drift = _drift(all_samples, baseline_cursor)
+    pressed = _left_button_pressed(click_samples)
+    checks = {
+        "frontmost_unchanged": not switches,
+        "pointer_unchanged": drift <= POINTER_DRIFT_TOLERANCE_PX,
+        "global_left_button_released": not pressed,
+    }
+    if clicked:
+        checks["click_posted"] = bool((click_payload or {}).get("click_post_called"))
+    return {
+        "verdict": "pass" if all(checks.values()) else "fail",
+        "checks": checks,
+        "baseline_frontmost": {
+            "pid": baseline_pid,
+            "bundle": (baseline.get("frontmost") or {}).get("bundle"),
+        },
+        "unexpected_frontmost_pids": switches,
+        "pointer_drift_px": round(drift, 3),
+        "pressed_left_button_samples": pressed,
+        "sample_count": len(all_samples),
+    }
+
+
+def _watch_command(
+    command: List[str], interval: float, duration: Optional[float]
+) -> Dict[str, Any]:
+    """在子命令运行期间持续采样；用于验证完整任务链而非单次投递。"""
+    if not command:
+        raise IsolationBlocked("--watch 需要显式传入要监控的命令")
+    baseline_payload = _inspect()
+    baseline = {
+        "frontmost": baseline_payload.get("frontmost") or {},
+        "cursor": baseline_payload.get("cursor") or {},
+    }
+    baseline_pid = int(baseline["frontmost"].get("pid") or 0)
+    baseline_cursor = _cursor(baseline)
+    samples: List[Dict[str, Any]] = []
+    stop = threading.Event()
+
+    def _loop() -> None:
+        while not stop.is_set():
+            try:
+                payload = _inspect()
+            except Exception:
+                # 采样失败不掩盖被测命令本身的错误；记录缺口后继续。
+                samples.append({"phase": "error", "frontmost_pid": baseline_pid,
+                                "cursor": {"x": baseline_cursor[0], "y": baseline_cursor[1]}})
+                time.sleep(max(0.1, interval))
+                continue
+            samples.append({
+                "phase": f"watch{len(samples) + 1}",
+                "frontmost_pid": (payload.get("frontmost") or {}).get("pid"),
+                "frontmost_bundle": (payload.get("frontmost") or {}).get("bundle"),
+                "cursor": payload.get("cursor") or {},
+            })
+            stop.wait(max(0.05, interval))
+
+    thread = threading.Thread(target=_loop, name="isolation-sampler", daemon=True)
+    started = time.monotonic()
+    thread.start()
+    try:
+        proc = subprocess.run(command, text=True, capture_output=True,
+                              timeout=duration if duration else None)
+        exit_code = proc.returncode
+        stdout_tail = (proc.stdout or "")[-4000:]
+        stderr_tail = (proc.stderr or "")[-4000:]
+    except subprocess.TimeoutExpired:
+        exit_code = -1
+        stdout_tail = stderr_tail = ""
+    finally:
+        stop.set()
+        thread.join(timeout=2.0)
+    result = _verdict(baseline, samples, clicked=False, click_payload=None)
+    result.update({
+        "mode": "watch",
+        "command": command,
+        "exit_code": exit_code,
+        "seconds": round(time.monotonic() - started, 2),
+        "stdout_tail": stdout_tail,
+        "stderr_tail": stderr_tail,
+    })
+    return result
+
+
+def _human_summary(result: Dict[str, Any]) -> str:
+    """把 JSON 结果压成一眼能读的结论行。"""
+    target = result.get("target") or {}
+    lines = [f"verdict: {result['verdict']}"]
+    if target:
+        lines.append(
+            f"target: pid={target.get('pid')} window={target.get('window_id')} "
+            f"geometry={target.get('x')},{target.get('y')} {target.get('width')}x{target.get('height')}"
+        )
+    lines += [
+        f"baseline frontmost: {result['baseline_frontmost'].get('bundle')} "
+        f"(pid={result['baseline_frontmost'].get('pid')})",
+        f"pointer drift: {result['pointer_drift_px']}px (tolerance {POINTER_DRIFT_TOLERANCE_PX}px)",
+        f"front switches: {result['unexpected_frontmost_pids'] or 'none'}",
+        f"pressed left button samples: {result['pressed_left_button_samples'] or 'none'}",
+        f"samples: {result['sample_count']}",
+    ]
+    for name, passed in result["checks"].items():
+        lines.append(f"  [{'ok' if passed else 'FAIL'}] {name}")
+    if "exit_code" in result:
+        lines.append(f"command exit: {result['exit_code']} after {result['seconds']}s")
+    return "\n".join(lines)
+
+
+def build_parser() -> argparse.ArgumentParser:
+    """构造验证命令参数；默认只读，只有显式参数才会投递输入。"""
+    parser = argparse.ArgumentParser(
+        description="验证后台窗口输入不抢前台、不移动真实光标（参考 Codex Computer Use 定向投递）"
+    )
+    parser.add_argument("--click", metavar="X,Y", help="额外向绑定窗口投递一次点击；默认不做投递")
+    parser.add_argument("--local", action="store_true", help="--click 坐标按窗口局部坐标解释（默认屏幕坐标）")
+    parser.add_argument("--samples", type=int, default=6, help="投递前后各采样次数，默认 6")
+    parser.add_argument("--interval", type=float, default=0.2, help="采样间隔秒，默认 0.2")
+    parser.add_argument("--watch", action="store_true",
+                        help="监控一条命令的完整运行：--watch -- python3 scripts/zombie_click.py ...")
+    parser.add_argument("--json", action="store_true", help="只输出 JSON")
+    return parser
+
+
+def main(argv: Optional[List[str]] = None) -> int:
+    """验证入口：0=通过，1=隔离性失败，2=环境不满足（未做任何投递）。"""
+    parser = build_parser()
+    # --watch 之后的参数全部属于被测命令，不能交给本脚本解析。
+    args, extra = parser.parse_known_args(argv)
+    try:
+        if args.watch:
+            command = [item for item in extra if item != "--"]
+            result = _watch_command(command, max(0.1, args.interval), None)
+        else:
+            payload = _inspect()
+            target = _select_target(payload)
+            baseline_samples = _sample_series(args.samples, args.interval)
+            click_payload = None
+            if args.click:
+                x, y = _global_point(target, args.click, args.local)
+                click_payload = _post_click(target, x, y)
+            after_samples = _sample_series(args.samples, args.interval)
+            result = _verdict(
+                payload, [*baseline_samples, *after_samples],
+                clicked=bool(args.click), click_payload=click_payload,
+            )
+            result.update({"mode": "click" if args.click else "readonly", "target": target})
+            if click_payload is not None:
+                result["click"] = {
+                    "point": {"x": click_payload.get("point", {}).get("x"),
+                              "y": click_payload.get("point", {}).get("y")},
+                    "post_to_pid": click_payload.get("post_to_pid"),
+                    "click_post_called": click_payload.get("click_post_called"),
+                    "samples": click_payload.get("samples"),
+                }
+    except IsolationBlocked as exc:
+        print(json.dumps({"verdict": "blocked", "error": str(exc)}, ensure_ascii=False,
+                         indent=2 if not args.json else None))
+        return 2
+    except native.NativeInputError as exc:
+        print(json.dumps({"verdict": "blocked", "error": str(exc),
+                          "payload": exc.payload}, ensure_ascii=False,
+                         indent=2 if not args.json else None))
+        return 2
+
+    if args.json:
+        print(json.dumps(result, ensure_ascii=False, indent=2))
+    else:
+        print(_human_summary(result))
+    return 0 if result["verdict"] == "pass" else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
