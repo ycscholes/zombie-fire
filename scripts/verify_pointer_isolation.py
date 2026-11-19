@@ -1,11 +1,13 @@
 #!/usr/bin/env python3
 """后台输入隔离性验证：证明绑定、单次投递以及整链运行都不抢前台和真实鼠标。
 
-三种模式（默认只读，全部不做全局 HID 投递）：
+四种模式（默认只读，全部不做全局 HID 投递）：
   1) 只读核验：枚举唯一游戏窗并连续采样前台应用与光标，确认绑定动作本身无副作用。
-  2) 单次投递：额外向绑定窗口投递一次点击，核对点击前/按下/松开三个快照的
+  2) 单次点击投递：额外向绑定窗口投递一次点击，核对点击前/按下/松开三个快照的
      前台 PID、光标坐标和全局左键状态是否保持不变。
-  3) 整链监控：在子命令运行期间后台采样，用于确认完整任务链没有抢走前台或跳光标。
+  3) 单次拖动投递：额外向绑定窗口投递一次完整拖动（down + 12 段 dragged + up），
+     核对全程前台、光标与全局左键状态，并核对路由序列 down/dragged/up 完整收尾。
+  4) 整链监控：在子命令运行期间后台采样，用于确认完整任务链没有抢走前台或跳光标。
 
 判定口径参考 Codex Computer Use 的后台投递路径：
   CGEventSetWindowLocation 定向 + CGEventPostToPid，不调用窗口激活、不 warp 全局光标。
@@ -136,6 +138,44 @@ def _post_click(
     return native.run("click", pid, window_id, x, y, *bounds)
 
 
+def _post_drag(
+    target: Dict[str, Any], start: Tuple[int, int], end: Tuple[int, int]
+) -> Dict[str, Any]:
+    """向绑定窗口投递一次完整拖动（down + 12 段 dragged + up）；坐标是屏幕全局坐标。"""
+    pid = int(target["pid"])
+    window_id = int(target["window_id"])
+    bounds = (
+        int(target["x"]), int(target["y"]),
+        int(target["width"]), int(target["height"]),
+    )
+    return native.run("drag", pid, window_id, start[0], start[1], end[0], end[1], *bounds)
+
+
+def _drag_routes_ok(payload: Dict[str, Any]) -> bool:
+    """核对拖动路由序列：down 开头、至少一段 dragged、up 收尾且没有多余释放。"""
+    names = [str(route.get("event") or route.get("name") or "")
+             for route in payload.get("routes") or []]
+    downs = [i for i, name in enumerate(names) if "down" in name]
+    ups = [i for i, name in enumerate(names) if "up" in name]
+    drags = [i for i, name in enumerate(names) if "dragged" in name]
+    if not downs or not ups or not drags:
+        return False
+    # down 必须在最前，最后一条必须是 up，且 up 只出现一次（无 safety_release）。
+    return downs[0] == 0 and names[-1].endswith("up") and len(ups) == 1
+
+
+def _parse_points(raw: str) -> Tuple[Tuple[int, int], Tuple[int, int]]:
+    """解析 --drag 的 X1,Y1,X2,Y2 四元组。"""
+    parts = [piece.strip() for piece in raw.replace(";", ",").split(",")]
+    if len(parts) != 4:
+        raise IsolationBlocked(f"--drag 格式应为 X1,Y1,X2,Y2：{raw!r}")
+    try:
+        x1, y1, x2, y2 = (int(piece) for piece in parts)
+    except ValueError as exc:
+        raise IsolationBlocked(f"--drag 坐标必须是整数：{raw!r}") from exc
+    return (x1, y1), (x2, y2)
+
+
 def _global_point(target: Dict[str, Any], raw: str, local: bool) -> Tuple[int, int]:
     """把用户给出的坐标换算成 helper 需要的屏幕全局坐标。"""
     try:
@@ -148,21 +188,35 @@ def _global_point(target: Dict[str, Any], raw: str, local: bool) -> Tuple[int, i
     return int(target["x"]) + x, int(target["y"]) + y
 
 
+def _global_pair(
+    target: Dict[str, Any], point: Tuple[int, int], local: bool
+) -> Tuple[int, int]:
+    """把已解析的 (x, y) 按窗口局部坐标换算成屏幕全局坐标。"""
+    if not local:
+        return point
+    return int(target["x"]) + point[0], int(target["y"]) + point[1]
+
+
 def _verdict(
     baseline: Dict[str, Any],
     samples: List[Dict[str, Any]],
     *,
-    clicked: bool,
-    click_payload: Optional[Dict[str, Any]],
+    clicked: bool = False,
+    click_payload: Optional[Dict[str, Any]] = None,
+    dragged: bool = False,
+    drag_payload: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
     """汇总隔离性判定；任一硬指标不满足即 fail。"""
     baseline_pid = int((baseline.get("frontmost") or {}).get("pid") or 0)
     baseline_cursor = _cursor(baseline)
-    click_samples = list((click_payload or {}).get("samples") or [])
-    all_samples = [*samples, *click_samples]
+    delivery_samples = [
+        *list((click_payload or {}).get("samples") or []),
+        *list((drag_payload or {}).get("samples") or []),
+    ]
+    all_samples = [*samples, *delivery_samples]
     switches = _front_switches(all_samples, baseline_pid)
     drift = _drift(all_samples, baseline_cursor)
-    pressed = _left_button_pressed(click_samples)
+    pressed = _left_button_pressed(delivery_samples)
     checks = {
         "frontmost_unchanged": not switches,
         "pointer_unchanged": drift <= POINTER_DRIFT_TOLERANCE_PX,
@@ -170,6 +224,8 @@ def _verdict(
     }
     if clicked:
         checks["click_posted"] = bool((click_payload or {}).get("click_post_called"))
+    if dragged:
+        checks["drag_posted"] = _drag_routes_ok(drag_payload or {})
     return {
         "verdict": "pass" if all(checks.values()) else "fail",
         "checks": checks,
@@ -266,6 +322,13 @@ def _human_summary(result: Dict[str, Any]) -> str:
         lines.append(f"  [{'ok' if passed else 'FAIL'}] {name}")
     if "exit_code" in result:
         lines.append(f"command exit: {result['exit_code']} after {result['seconds']}s")
+    drag = result.get("drag")
+    if drag:
+        lines.append(
+            f"drag: post_to_pid={drag.get('post_to_pid')} "
+            f"dragged_steps={drag.get('dragged_steps')} "
+            f"routes={len(drag.get('route_events') or [])}"
+        )
     return "\n".join(lines)
 
 
@@ -275,7 +338,10 @@ def build_parser() -> argparse.ArgumentParser:
         description="验证后台窗口输入不抢前台、不移动真实光标（参考 Codex Computer Use 定向投递）"
     )
     parser.add_argument("--click", metavar="X,Y", help="额外向绑定窗口投递一次点击；默认不做投递")
-    parser.add_argument("--local", action="store_true", help="--click 坐标按窗口局部坐标解释（默认屏幕坐标）")
+    parser.add_argument("--drag", metavar="X1,Y1,X2,Y2",
+                        help="额外向绑定窗口投递一次完整拖动；与 --click 互斥")
+    parser.add_argument("--local", action="store_true",
+                        help="--click/--drag 坐标按窗口局部坐标解释（默认屏幕坐标）")
     parser.add_argument("--samples", type=int, default=6, help="投递前后各采样次数，默认 6")
     parser.add_argument("--interval", type=float, default=0.2, help="采样间隔秒，默认 0.2")
     parser.add_argument("--watch", action="store_true",
@@ -294,19 +360,31 @@ def main(argv: Optional[List[str]] = None) -> int:
             command = [item for item in extra if item != "--"]
             result = _watch_command(command, max(0.1, args.interval), None)
         else:
+            if args.click and args.drag:
+                raise IsolationBlocked("--click 与 --drag 只能二选一；如需都投递请分两次运行")
             payload = _inspect()
             target = _select_target(payload)
             baseline_samples = _sample_series(args.samples, args.interval)
             click_payload = None
+            drag_payload = None
             if args.click:
                 x, y = _global_point(target, args.click, args.local)
                 click_payload = _post_click(target, x, y)
+            if args.drag:
+                start_local, end_local = _parse_points(args.drag)
+                drag_payload = _post_drag(
+                    target,
+                    _global_pair(target, start_local, args.local),
+                    _global_pair(target, end_local, args.local),
+                )
             after_samples = _sample_series(args.samples, args.interval)
             result = _verdict(
                 payload, [*baseline_samples, *after_samples],
                 clicked=bool(args.click), click_payload=click_payload,
+                dragged=bool(args.drag), drag_payload=drag_payload,
             )
-            result.update({"mode": "click" if args.click else "readonly", "target": target})
+            mode = "click" if args.click else "drag" if args.drag else "readonly"
+            result.update({"mode": mode, "target": target})
             if click_payload is not None:
                 result["click"] = {
                     "point": {"x": click_payload.get("point", {}).get("x"),
@@ -314,6 +392,14 @@ def main(argv: Optional[List[str]] = None) -> int:
                     "post_to_pid": click_payload.get("post_to_pid"),
                     "click_post_called": click_payload.get("click_post_called"),
                     "samples": click_payload.get("samples"),
+                }
+            if drag_payload is not None:
+                routes = drag_payload.get("routes") or []
+                result["drag"] = {
+                    "post_to_pid": drag_payload.get("post_to_pid"),
+                    "route_events": [str(route.get("event") or "") for route in routes],
+                    "dragged_steps": sum(1 for route in routes if "dragged" in str(route.get("event") or "")),
+                    "samples": drag_payload.get("samples"),
                 }
     except IsolationBlocked as exc:
         print(json.dumps({"verdict": "blocked", "error": str(exc)}, ensure_ascii=False,
