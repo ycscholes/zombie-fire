@@ -14,8 +14,17 @@ class EntryPositionTests(unittest.TestCase):
 
     def test_bottom_positions_map_to_observed_eight_entry_layout(self):
         bounds = Bounds("test", "test", 2, 33, 508, 949)
-        for position, y in enumerate((246, 306, 366, 425), 5):
+        for position, y in enumerate((306, 366, 425), 6):
             self.assertEqual(home_entry_point("auction_entry", position, bounds), (79, y + 33))
+
+    def test_fifth_position_is_clicked_without_scrolling(self):
+        from unittest.mock import patch
+        from scripts.zombie_common import prepare_home_entry
+        bounds = Bounds("test", "test", 2, 33, 508, 949)
+        self.assertEqual(home_entry_point("auction_entry", 5, bounds), (79, 423))
+        with patch("scripts.zombie_common.perform_drag") as drag:
+            prepare_home_entry(5, bounds)
+        drag.assert_not_called()
 
     def test_scrolling_returns_to_top_before_going_to_bottom(self):
         from unittest.mock import patch, call
