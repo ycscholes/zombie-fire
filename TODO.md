@@ -116,7 +116,8 @@
 
 用户2026-11-04已明确恢复完整后台拖动研究，替代11月3日的暂缓要求。原悬停/按住采样仍不重复；当前执行完整手势复评方案，焦点标志候选保留为历史证据。
 
-- [ ] 真实左键拖动可推动历练列表，原生/自建后台合成拖动仍无有效业务响应。不得将post成功写成拖动成功。
+- [x] 2026-11-19 根因闭环：Chromium `web_input_event_builders_mac.mm` 用 `[NSEvent pressedMouseButtons]` 决定 `kLeftButtonDown`，而该状态来自系统全局 HID 层；定向投递绕过 HID，`pointermove.buttons` 恒为 0，拖动被当作悬停丢弃。自建 Chromium 页面收到 14 个 isTrusted 事件、坐标跨越 183px、buttons 仍为 0，实证成立。详见[根因与六组变体实测](docs/evidence/background-input/2026-11-19-drag-button-state-root-cause.md)。用户 2026-11-19 明确否决 HID 方案（会抢鼠标），因此后台拖动在当前架构下不可实现，相关流程需另设计或标记为不可后台执行。
+- [ ] 真实左键拖动可推动历练列表，原生/自建后台合成拖动仍无有效业务响应。不得将post成功写成拖动成功。验证判定已改为"路由完整 + 轨迹位移≥100px + 截图 OCR 业务文本"三者同时成立，见 `scripts/verify_pointer_isolation.py --expect-text`。
 - [ ] 本地微信事件构造链读取全局pressedMouseButtons，可能解释点击有效而拖动失败，尚未证明唯一根因。监听ready后的外部按住对照无目标事件，没有因果结论，不重复同样用户配合。
 - [x] CGEventGetWindowLocation真实游戏down/drag坐标对比完成：25条global-origin误差0，与合成器一致；128上限截断，未覆盖up，不证明完整手势。见[真实坐标对比](docs/evidence/background-input/2026-11-04-real-coordinate-result.md)。
 - [ ] 拖动、滚动及并发输入真实验收后，再评估依赖它们的完整每日流程。保持当前微信签名和会话、非注入，不重启/重签微信。

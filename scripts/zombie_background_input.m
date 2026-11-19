@@ -1109,6 +1109,97 @@ static NSDictionary *Drag(int pid, int windowID, int x1, int y1, int x2, int y2,
     NO, NO, 0, @"drag");
 }
 
+// 自然手势探针：按真实人手拖动的字段形态投递（mouseMoved 预热、drag 的 clickstate=0、
+// 递增 eventNumber、pressure 用 double 写入），用于定位“事件已送达但不产生位移”的差异。
+// 仅协调者验证用，不接入生产动作。
+static BOOL CreateNaturalMouseEvent(NSEventType type, int pid, int windowID,
+                                    int globalX, int globalY, int boundsX, int boundsY,
+                                    CGEventSetWindowLocationFunction setLocation,
+                                    int64_t eventNumber, int64_t clickState, double pressure,
+                                    uint64_t flags, CGEventRef *outEvent) {
+  CGPoint global = CGPointMake(globalX, globalY);
+  CGPoint local = CGPointMake(globalX - boundsX, globalY - boundsY);
+  NSEvent *nativeEvent = [NSEvent mouseEventWithType:type location:global modifierFlags:0
+    timestamp:NSProcessInfo.processInfo.systemUptime windowNumber:windowID context:nil
+    eventNumber:eventNumber clickCount:1 pressure:pressure];
+  if (nativeEvent == nil || nativeEvent.CGEvent == NULL || nativeEvent.windowNumber != windowID) return NO;
+  CGEventRef event = nativeEvent.CGEvent;
+  CFRetain(event);
+  CGEventSetIntegerValueField(event, kCGEventTargetUnixProcessID, pid);
+  CGEventSetIntegerValueField(event, kCGMouseEventWindowUnderMousePointer, windowID);
+  CGEventSetIntegerValueField(event, kCGMouseEventWindowUnderMousePointerThatCanHandleThisEvent, windowID);
+  CGEventSetIntegerValueField(event, kCGMouseEventSubtype, 3);
+  CGEventSetIntegerValueField(event, kCGMouseEventButtonNumber, 0);
+  CGEventSetIntegerValueField(event, kCGMouseEventClickState, clickState);
+  CGEventSetIntegerValueField(event, kCGMouseEventNumber, (int64_t)eventNumber);
+  CGEventSetDoubleValueField(event, kCGMouseEventPressure, pressure);
+  CGEventSetFlags(event, (CGEventFlags)flags);
+  CGEventSetLocation(event, global);
+  setLocation((const void *)event, local);
+  *outEvent = event;
+  return YES;
+}
+
+static NSDictionary *DragNaturalProbe(int pid, int windowID, int x1, int y1, int x2, int y2,
+                                      int bx, int by, int bw, int bh, BOOL buttonFlag, NSString *mode) {
+  NSDictionary *target = ValidateTarget(pid, windowID, bx, by, bw, bh);
+  if (target == nil) return Failure(mode, @"游戏窗身份、几何或最小化状态已变化/不唯一");
+  if (x1 < bx || x1 >= bx + bw || y1 < by || y1 >= by + bh ||
+      x2 < bx || x2 >= bx + bw || y2 < by || y2 >= by + bh) return Failure(mode, @"拖动端点超出目标窗口");
+  CGEventSetWindowLocationFunction setLocation = ResolveWindowLocationSetter();
+  if (setLocation == NULL) return Failure(mode, @"系统未导出 CGEventSetWindowLocation；拒绝投递");
+  // CGEvent 的左键标志位为 0x1（与真实拖动事件的 flags 低位一致）；仅探针使用。
+  uint64_t flags = buttonFlag ? 0x1u : 0;
+  NSDictionary *before = Sample(@"before");
+  NSMutableArray *samples = [NSMutableArray arrayWithObject:before];
+  NSMutableArray *routes = [NSMutableArray array];
+  int64_t number = 1;
+  CGEventRef prime = NULL, down = NULL, up = NULL;
+  if (!CreateNaturalMouseEvent(NSEventTypeMouseMoved, pid, windowID, x1, y1, bx, by, setLocation,
+                              number++, 0, 0.0, flags, &prime) ||
+      !CreateNaturalMouseEvent(NSEventTypeLeftMouseDown, pid, windowID, x1, y1, bx, by, setLocation,
+                              number++, 1, 1.0, flags, &down) ||
+      !CreateNaturalMouseEvent(NSEventTypeLeftMouseUp, pid, windowID, x2, y2, bx, by, setLocation,
+                              number++, 1, 0.0, flags, &up)) {
+    if (prime != NULL) CFRelease(prime);
+    if (down != NULL) CFRelease(down);
+    if (up != NULL) CFRelease(up);
+    return Failure(mode, @"自然手势事件构造失败；没有投递输入");
+  }
+  PostFreshEventToPid(pid, prime);
+  [routes addObject:MouseRoute(@"mouse_moved_prime", pid, windowID, prime)];
+  usleep(20000);
+  PostFreshEventToPid(pid, down);
+  [routes addObject:MouseRoute(@"left_mouse_down", pid, windowID, down)];
+  usleep(80000);
+  for (int step = 1; step <= 12; step++) {
+    double fraction = (double)step / 12.0;
+    int x = (int)llround(x1 + (x2 - x1) * fraction);
+    int y = (int)llround(y1 + (y2 - y1) * fraction);
+    CGEventRef moved = NULL;
+    if (!CreateNaturalMouseEvent(NSEventTypeLeftMouseDragged, pid, windowID, x, y, bx, by, setLocation,
+                                number++, 0, 1.0, flags, &moved)) {
+      PostFreshEventToPid(pid, up);
+      [routes addObject:MouseRoute(@"left_mouse_up_safety_release", pid, windowID, up)];
+      CFRelease(prime); CFRelease(down); CFRelease(up);
+      return Failure(mode, @"drag 事件构造失败；已尽力发送唯一一次释放事件，输入状态未知");
+    }
+    PostFreshEventToPid(pid, moved);
+    [routes addObject:MouseRoute(@"left_mouse_dragged", pid, windowID, moved)];
+    CFRelease(moved);
+    usleep(16000);
+  }
+  PostFreshEventToPid(pid, up);
+  [routes addObject:MouseRoute(@"left_mouse_up", pid, windowID, up)];
+  [samples addObject:Sample(@"after")];
+  CFRelease(prime); CFRelease(down); CFRelease(up);
+  return @{
+    @"mode": mode, @"target": target, @"samples": samples, @"routes": routes,
+    @"post_to_pid": @(pid), @"button_flag": buttonFlag ? @YES : @NO,
+    @"result": @"posted; business response requires UI verification"
+  };
+}
+
 // 单因素验证：复用生产NSEvent拖动，仅为每个事件动态添加window owner connection字段52。
 static NSDictionary *DragOwnerFieldProbe(int pid, int windowID, int x1, int y1, int x2, int y2,
                                          int bx, int by, int bw, int bh) {
@@ -1740,7 +1831,8 @@ static NSDictionary *Capabilities(void) {
       @"drag-delta-probe", @"drag-source-probe", @"scroll-source-probe", @"scroll-window-probe",
       @"event-diff-self-test", @"drag-raw-probe", @"psn-self-test", @"drag-psn-probe",
       @"observe-target-input", @"window-owner-self-test", @"drag-owner-field-probe",
-      @"drag-routing-flags-probe", @"raw-timestamp-self-test", @"drag-hid-mirror-probe" ] };
+      @"drag-routing-flags-probe", @"raw-timestamp-self-test", @"drag-hid-mirror-probe",
+      @"drag-natural", @"drag-natural-flag" ] };
 }
 
 // 严格解析十进制参数，拒绝缺失、溢出和尾随字符。
@@ -1802,6 +1894,14 @@ int main(int argc, const char *argv[]) {
     if ([mode isEqualToString:@"drag"] && argc == 12) {
       for (int i = 0; i < 10; i++) if (!ParseInt(argv[i + 2], &values[i])) { WriteJSON(Failure(mode, @"参数格式错误")); return 2; }
       NSDictionary *payload = Drag(values[0], values[1], values[2], values[3], values[4], values[5], values[6], values[7], values[8], values[9]);
+      WriteJSON(payload); return payload[@"error"] == nil ? 0 : 1;
+    }
+    if (([mode isEqualToString:@"drag-natural"] || [mode isEqualToString:@"drag-natural-flag"]) && argc == 12) {
+      for (int i = 0; i < 10; i++) if (!ParseInt(argv[i + 2], &values[i])) { WriteJSON(Failure(mode, @"参数格式错误")); return 2; }
+      BOOL buttonFlag = [mode isEqualToString:@"drag-natural-flag"];
+      NSDictionary *payload = DragNaturalProbe(values[0], values[1], values[2], values[3], values[4],
+                                               values[5], values[6], values[7], values[8], values[9],
+                                               buttonFlag, mode);
       WriteJSON(payload); return payload[@"error"] == nil ? 0 : 1;
     }
     if ([mode isEqualToString:@"drag-owner-field-probe"] && argc == 12) {

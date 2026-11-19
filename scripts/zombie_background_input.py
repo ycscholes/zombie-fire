@@ -26,6 +26,7 @@ PROBE_OPERATIONS = (
     "psn-self-test", "drag-psn-probe", "observe-target-input",
     "window-owner-self-test", "drag-owner-field-probe", "drag-routing-flags-probe",
     "raw-timestamp-self-test", "drag-hid-mirror-probe",
+    "drag-natural", "drag-natural-flag",
 )
 BUILD_TIMEOUT_SECONDS = 30
 RUN_TIMEOUT_SECONDS = 8

@@ -29,6 +29,7 @@ from typing import Any, Dict, List, Optional, Tuple
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import zombie_background_input as native  # noqa: E402
+import zombie_screen  # noqa: E402
 
 GAME_TITLE = "向僵尸开炮"
 # 光标位移判定阈值：后台投递不应产生任何真实光标移动，留 1px 容忍采样抖动。
@@ -164,6 +165,18 @@ def _drag_routes_ok(payload: Dict[str, Any]) -> bool:
     return downs[0] == 0 and names[-1].endswith("up") and len(ups) == 1
 
 
+def _path_displacement(payload: Dict[str, Any]) -> float:
+    """累加投递路由上相邻两点的距离，得到真实画出的拖动轨迹长度。"""
+    points: List[Tuple[float, float]] = []
+    for route in payload.get("routes") or []:
+        location = route.get("global_location") or {}
+        points.append((float(location.get("x") or 0.0), float(location.get("y") or 0.0)))
+    return sum(
+        math.hypot(points[i + 1][0] - points[i][0], points[i + 1][1] - points[i][1])
+        for i in range(len(points) - 1)
+    )
+
+
 def _parse_points(raw: str) -> Tuple[Tuple[int, int], Tuple[int, int]]:
     """解析 --drag 的 X1,Y1,X2,Y2 四元组。"""
     parts = [piece.strip() for piece in raw.replace(";", ",").split(",")]
@@ -205,8 +218,10 @@ def _verdict(
     click_payload: Optional[Dict[str, Any]] = None,
     dragged: bool = False,
     drag_payload: Optional[Dict[str, Any]] = None,
+    min_path_px: float = 100.0,
+    business: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
-    """汇总隔离性判定；任一硬指标不满足即 fail。"""
+    """汇总隔离性判定；投递成功只是前提，业务效果必须由截图证据支持。"""
     baseline_pid = int((baseline.get("frontmost") or {}).get("pid") or 0)
     baseline_cursor = _cursor(baseline)
     delivery_samples = [
@@ -224,8 +239,13 @@ def _verdict(
     }
     if clicked:
         checks["click_posted"] = bool((click_payload or {}).get("click_post_called"))
+    displacement = 0.0
     if dragged:
+        displacement = _path_displacement(drag_payload or {})
         checks["drag_posted"] = _drag_routes_ok(drag_payload or {})
+        checks["drag_path_displacement"] = displacement >= min_path_px
+    if business is not None:
+        checks["business_effect"] = bool(business.get("matched"))
     return {
         "verdict": "pass" if all(checks.values()) else "fail",
         "checks": checks,
@@ -235,6 +255,7 @@ def _verdict(
         },
         "unexpected_frontmost_pids": switches,
         "pointer_drift_px": round(drift, 3),
+        "path_displacement_px": round(displacement, 1),
         "pressed_left_button_samples": pressed,
         "sample_count": len(all_samples),
     }
@@ -314,6 +335,7 @@ def _human_summary(result: Dict[str, Any]) -> str:
         f"baseline frontmost: {result['baseline_frontmost'].get('bundle')} "
         f"(pid={result['baseline_frontmost'].get('pid')})",
         f"pointer drift: {result['pointer_drift_px']}px (tolerance {POINTER_DRIFT_TOLERANCE_PX}px)",
+        f"path displacement: {result.get('path_displacement_px', 0.0)}px",
         f"front switches: {result['unexpected_frontmost_pids'] or 'none'}",
         f"pressed left button samples: {result['pressed_left_button_samples'] or 'none'}",
         f"samples: {result['sample_count']}",
@@ -329,7 +351,38 @@ def _human_summary(result: Dict[str, Any]) -> str:
             f"dragged_steps={drag.get('dragged_steps')} "
             f"routes={len(drag.get('route_events') or [])}"
         )
+    business = result.get("business")
+    if business:
+        found = business.get("found") or {}
+        lines.append("business: " + ", ".join(
+            f"{text}={'visible' if ok else 'absent'}" for text, ok in found.items()
+        ) + f" | screenshot={business.get('screenshot')}")
     return "\n".join(lines)
+
+
+def _read_business_evidence(
+    target: Dict[str, Any], expected: List[str]
+) -> Dict[str, Any]:
+    """投递后截图并 OCR，核对期望文本是否真的出现在游戏画面上。
+
+    截图与识别都是只读操作；识别失败按“业务效果未证明”处理，不冒充通过。
+    """
+    stamp = time.strftime("%Y%m%d-%H%M%S")
+    shot = Path("/tmp") / f"isolation-{stamp}-{int(target['window_id'])}.png"
+    try:
+        zombie_screen.capture_window(int(target["window_id"]), shot)
+        lines = zombie_screen.ocr_lines(shot)
+    except zombie_screen.ScreenEvidenceError as exc:
+        return {"expected": expected, "found": {}, "matched": False,
+                "screenshot": str(shot), "error": str(exc)}
+    found = {text: zombie_screen.find_text(lines, text) is not None for text in expected}
+    return {
+        "expected": expected,
+        "found": found,
+        "matched": all(found.values()),
+        "screenshot": str(shot),
+        "titles": zombie_screen.text_titles(lines, expected),
+    }
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -344,6 +397,10 @@ def build_parser() -> argparse.ArgumentParser:
                         help="--click/--drag 坐标按窗口局部坐标解释（默认屏幕坐标）")
     parser.add_argument("--samples", type=int, default=6, help="投递前后各采样次数，默认 6")
     parser.add_argument("--interval", type=float, default=0.2, help="采样间隔秒，默认 0.2")
+    parser.add_argument("--expect-text", action="append", metavar="TEXT", default=None,
+                        help="投递后截图 OCR 必须出现的文本（可重复），用于业务效果验收")
+    parser.add_argument("--min-path-px", type=float, default=100.0,
+                        help="拖动轨迹最小位移像素，低于该值判 fail（默认 100）")
     parser.add_argument("--watch", action="store_true",
                         help="监控一条命令的完整运行：--watch -- python3 scripts/zombie_click.py ...")
     parser.add_argument("--json", action="store_true", help="只输出 JSON")
@@ -378,13 +435,19 @@ def main(argv: Optional[List[str]] = None) -> int:
                     _global_pair(target, end_local, args.local),
                 )
             after_samples = _sample_series(args.samples, args.interval)
+            business = None
+            if args.expect_text:
+                business = _read_business_evidence(target, list(args.expect_text))
             result = _verdict(
                 payload, [*baseline_samples, *after_samples],
                 clicked=bool(args.click), click_payload=click_payload,
                 dragged=bool(args.drag), drag_payload=drag_payload,
+                min_path_px=args.min_path_px, business=business,
             )
             mode = "click" if args.click else "drag" if args.drag else "readonly"
             result.update({"mode": mode, "target": target})
+            if business is not None:
+                result["business"] = business
             if click_payload is not None:
                 result["click"] = {
                     "point": {"x": click_payload.get("point", {}).get("x"),
