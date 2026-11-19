@@ -93,10 +93,10 @@ function dryRunCalendar() {
 const catalog = await collectCatalog();
 assert.ok(catalog.commands.some((command) => command.id === "calendar-claim"));
 assert.ok(catalog.commands.some((command) => command.id === "battle-pass-daily"));
-assert.equal(catalog.daily_tasks.length, 29);
+assert.equal(catalog.daily_tasks.length, 31);
 assert.deepEqual(
-  catalog.daily_tasks.slice(0, 8).map((task) => task.id),
-  ["patrol.claim", "patrol.quick_patrol", "patrol.ad_patrol", "auction.king", "mechanical.shock", "armed.descent", "mimic.card_library", "pass.daily"],
+  catalog.daily_tasks.slice(0, 9).map((task) => task.id),
+  ["patrol.claim", "patrol.quick_patrol", "patrol.ad_patrol", "lucky.star", "auction.king", "mechanical.shock", "armed.descent", "mimic.card_library", "pass.daily"],
 );
 const groups = groupTasksByRoute(catalog.daily_tasks);
 assert.deepEqual(

@@ -799,8 +799,8 @@ class FocusEligibilityTests(unittest.TestCase):
             ],
         )
 
-    def test_journey_tab_has_a_two_and_a_half_second_business_wait(self) -> None:
-        self.assertEqual(zombie_click._journey.BUSINESS_WAITS["journey_tab"], 2.5)
+    def test_journey_tab_has_the_calibrated_business_wait(self) -> None:
+        self.assertEqual(zombie_click._journey.BUSINESS_WAITS["journey_tab"], 3.5)
 
     def test_journey_resource_targets_remain_at_the_visible_bubble_centers(self) -> None:
         self.assertEqual(zombie_click.ACTIONS["journey_gold_claim"].x, 229)
@@ -1288,6 +1288,7 @@ class FocusEligibilityTests(unittest.TestCase):
             patch.object(zombie_click, "command_legion_reward_claims", return_value=0) as claims,
             patch.object(zombie_click._legion, "command_legion_shop_purchases", return_value=0) as shop,
             patch.object(zombie_click._legion, "command_legion_journey_gifts", return_value=0) as gifts,
+            patch.object(zombie_click._legion, "command_legion_glory_battlefield", return_value=0),
         ):
             self.assertEqual(zombie_click.command_legion_daily_rewards(args), 0)
 
@@ -1588,7 +1589,7 @@ class FocusEligibilityTests(unittest.TestCase):
             [point("welfare_entry"), point("welfare_reward_popup_dismiss"), point("back_bottom_left")],
         )
 
-    def test_daily_rewards_runs_all_twelve_phases_in_order_with_shared_bounds(self) -> None:
+    def test_daily_rewards_runs_all_phases_in_order_with_shared_bounds(self) -> None:
         args = argparse.Namespace(
             mock_bounds=None,
             fit=True,
@@ -1610,6 +1611,8 @@ class FocusEligibilityTests(unittest.TestCase):
         bounds = zombie_click.Bounds("WeChat", "com.tencent.xinWeChat", 2, 33, 508, 949)
         phases: list[tuple[str, zombie_click.Bounds]] = []
         with (
+            patch.object(zombie_click, "command_lucky_star", side_effect=lambda args: phases.append(("lucky_star", args.mock_bounds))),
+            patch.object(zombie_click, "command_auction_king", side_effect=lambda args: phases.append(("auction_king", args.mock_bounds))),
             patch.object(zombie_click, "front_window_snapshot", return_value=self.game_snapshot("向僵尸开炮")),
             patch.object(zombie_click, "fit_game_window", return_value=bounds),
             patch.object(zombie_click._daily, "bind_input_session") as bind_session,
@@ -1679,7 +1682,7 @@ class FocusEligibilityTests(unittest.TestCase):
         self.assertEqual(
             phases,
             [
-                ("patrol", bounds), ("mechanical_shock", bounds), ("armed_descent", bounds),
+                ("patrol", bounds), ("lucky_star", bounds), ("auction_king", bounds), ("mechanical_shock", bounds), ("armed_descent", bounds),
                 ("mimic_card_library", bounds), ("battle_pass", bounds), ("calendar", bounds), ("welfare", bounds),
                 ("mail", bounds), ("legion", bounds), ("journey", bounds),
                 ("base", bounds), ("shop", bounds),

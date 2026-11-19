@@ -30,9 +30,10 @@ from scripts.zombie_tasks.resume import (
 
 MOCK_BOUNDS = "2,33,508,949"
 # 角色页的一键合成是最后执行的独立阶段，避免改变既有日常顺序。
-DAILY_PHASE_ORDER = ("patrol", "auction_king", "mechanical_shock", "armed_descent", "mimic_card_library", "battle_pass", "calendar", "welfare", "mail", "legion", "journey", "base", "shop", "character")
+DAILY_PHASE_ORDER = ("patrol", "lucky_star", "auction_king", "mechanical_shock", "armed_descent", "mimic_card_library", "battle_pass", "calendar", "welfare", "mail", "legion", "journey", "base", "shop", "character")
 DAILY_PHASE_COMMANDS = {
     "patrol": "patrol-full-from-home",
+    "lucky_star": "lucky-star",
     "auction_king": "auction-king",
     "mechanical_shock": "mechanical-shock",
     "battle_pass": "battle-pass-daily",
@@ -49,6 +50,7 @@ DAILY_PHASE_COMMANDS = {
 }
 
 _TASK_NAMES = {
+    "lucky.star": "无敌幸运星",
     "auction.king": "竞拍之王",
     "patrol.claim": "领取巡逻收益",
     "patrol.quick_patrol": "普通快速巡逻",
@@ -63,6 +65,7 @@ _TASK_NAMES = {
     "legion.daily_cut": "军团每日一刀",
     "legion.foreign_rewards": "军团异域挑战奖励",
     "legion.shop_purchases": "军团商店采购",
+    "legion.glory_battlefield": "荣耀战场",
     "legion.journey_gifts": "军团征途礼物",
     "journey.resources": "征途资源",
     "journey.purifier": "净化者招募",
@@ -81,12 +84,14 @@ _TASK_NAMES = {
 }
 
 _DAILY_TASK_ROUTES = {
+    "lucky.star": ("首页", "无敌幸运星"),
     "auction.king": ("首页", "竞拍之王"),
     "patrol.claim": ("首页", "巡逻"), "patrol.quick_patrol": ("首页", "巡逻"), "patrol.ad_patrol": ("首页", "巡逻"),
     "mechanical.shock": ("首页", "机械震荡"), "pass.daily": ("首页", "通行证"),
     "armed.descent": ("首页", "武装降临"), "mimic.card_library": ("首页", "拟态牌库"),
     "calendar": ("首页", "日历礼包"), "welfare": ("首页", "福利"), "mail": ("首页", "邮件"),
     "legion.daily_cut": ("军团", "每日一刀"), "legion.foreign_rewards": ("军团", "异域挑战"),
+    "legion.glory_battlefield": ("军团", "玩法大厅"),
     "legion.shop_purchases": ("军团", "军团商店"), "legion.journey_gifts": ("军团", "征途礼物"),
     "journey.resources": ("征途", "征途地图"), "journey.purifier": ("征途", "净化者"), "journey.library": ("征途", "霍尔的藏书馆"),
     "character.role": ("角色", "一键合成"),
@@ -98,6 +103,7 @@ _DAILY_TASK_ROUTES = {
 }
 
 _SHARED_ARGUMENT_KEYS = {
+    "lucky-star": {},
     "auction-king": {},
     "daily-rewards": {
         "fit": "window.fit", "armed_skip_animation_state": "armed.skip_animation_state",
@@ -127,6 +133,7 @@ _SHARED_ARGUMENT_KEYS = {
 
 # 单命令和综合日常共用位置，App 保存后用于下一次运行。
 for _command, _argument, _key in (
+    ("lucky-star", "lucky_star_entry_position", "lucky_star.entry_position"),
     ("auction-king", "auction_entry_position", "auction.entry_position"),
     ("armed-descent", "armed_entry_position", "armed.entry_position"),
     ("mechanical-shock", "mechanical_shock_entry_position", "mechanical_shock.entry_position"),
@@ -142,6 +149,7 @@ def _shared_argument_key(command_id: str, argument_name: str) -> str | None:
     return _SHARED_ARGUMENT_KEYS.get(command_id, {}).get(argument_name)
 
 _COMMANDS = {
+    "lucky-star": ("无敌幸运星", "首页"),
     "auction-king": ("竞拍之王", "首页"),
     "battle-pass-daily": ("通行证每日免费奖励", "首页"),
     "armed-descent": ("武装降临", "首页"),
@@ -171,6 +179,7 @@ _COMMANDS = {
     "legion-daily-rewards": ("军团每日任务", "首页"),
     "legion-reward-claims": ("军团挑战领奖", "首页"),
     "legion-sweep-batch": ("军团扫荡批次", "异域挑战页"),
+    "legion-glory-battlefield": ("荣耀战场", "军团页"),
     "legion-journey-gifts": ("军团征途礼物", "军团页"),
     "legion-shop-purchases": ("军团商店采购", "军团页"),
     "shop-training-hall": ("商城免费金币", "首页"),
@@ -178,6 +187,7 @@ _COMMANDS = {
 
 _COMMAND_CATEGORIES = {
     "daily-rewards": "daily",
+    "lucky-star": "rewards",
     "auction-king": "rewards",
     "battle-pass-daily": "rewards",
     "armed-descent": "rewards",
@@ -193,6 +203,7 @@ _COMMAND_CATEGORIES = {
     "legion-daily-rewards": "legion",
     "legion-reward-claims": "legion",
     "legion-sweep-batch": "legion",
+    "legion-glory-battlefield": "legion",
     "legion-journey-gifts": "legion",
     "legion-shop-purchases": "legion",
     "journey-resource-claim": "journey",
@@ -477,8 +488,8 @@ def build_catalog() -> dict[str, object]:
     # 命令列表遵循每日任务首次出现的业务顺序，别名紧跟对应操作，便于对照修改。
     display_order = [
         "daily-rewards", "patrol-full-from-home", "patrol-quick-batch", "patrol-ads-batch", "patrol-ads-from-home",
-        "auction-king", "mechanical-shock", "armed-descent", "mimic-card-library", "battle-pass-daily", "calendar-claim", "welfare-claim", "mail-claim",
-        "legion-daily-rewards", "legion-reward-claims", "legion-sweep-batch", "legion-shop-purchases", "legion-journey-gifts",
+        "lucky-star", "auction-king", "mechanical-shock", "armed-descent", "mimic-card-library", "battle-pass-daily", "calendar-claim", "welfare-claim", "mail-claim",
+        "legion-daily-rewards", "legion-reward-claims", "legion-sweep-batch", "legion-shop-purchases", "legion-glory-battlefield", "legion-journey-gifts",
         "journey-daily-rewards", "journey-resource-claim", "journey-purifier-recruit", "journey-library",
         "character-synthesize",
         "base-training-hall", "base-training-hall-global-rescue", "base-training-hall-global-expedition", "base-training-hall-deep-abyss",
@@ -611,7 +622,7 @@ def _phase_args(
         args.mimic_task_claims = prefer_gate("mimic_task_claims", mimic_gate_values[2])
         args.mimic_one_click_claim_state = prefer_gate("mimic_one_click_claim_state", mimic_gate_values[3])
     first_local = phase.local_task_ids[0]
-    if phase.id == "legion" and first_local in {"shop", "journey_gifts"} and has_previous_task:
+    if phase.id == "legion" and first_local in {"shop", "glory_battlefield", "journey_gifts"} and has_previous_task:
         args.desktop_navigate_legion = True
     if phase.id == "base" and has_previous_task:
         args.desktop_navigate_base = True
@@ -624,6 +635,7 @@ def _phase_args(
 def _phase_first_task(phase_id: str) -> str:
     return {
         "patrol": "claim",
+        "lucky_star": "lucky.star",
         "auction_king": "auction.king",
         "mechanical_shock": "mechanical.shock",
         "battle_pass": "pass.daily",
@@ -929,6 +941,7 @@ def run_request(
                 has_previous = not is_first_phase
                 phase_arguments = list(phase_arguments_by_id.get(phase.id, ()))
                 position_arguments = {
+                    "lucky_star": "lucky_star_entry_position",
                     "auction_king": "auction_entry_position",
                     "armed_descent": "armed_entry_position",
                     "mechanical_shock": "mechanical_shock_entry_position",

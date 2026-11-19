@@ -158,4 +158,14 @@ to the action coordinate yourself; inspect the conversion with `dry-run`.
 
 `character-synthesize`：底部角色页签 → 一键合成 → 合成 → 使用通用取消操作关闭当前弹窗。它是每日计划最后一个任务；合成可能消耗符合条件的背包物品，支持 `--dry-run` 预览步骤。
 
-`auction-king` 在巡逻之后执行：一键领取竞拍任务奖励，然后打开商城首行天庭御符的购买框，复用最大数量、金币确认及弹窗关闭流程，最后返回首页。`--auction-entry-position` 可配置左侧位置；1–8 可选，第 5 位直接点击，第 6–8 位按首页共有 8 个入口时的底部位置定位。执行前须确认商品、金币价格和可购买状态。
+`lucky-star` 紧接完整巡逻执行。滚动首页左栏进入无敌幸运星，依次领取钻石、试剂和金币页的点赞及宝箱奖励，再关闭活动。使用 `--lucky-star-entry-position` 设置首页左侧位置（1–8），可用 `lucky-star --dry-run` 预演，或用 `daily-rewards --from-task lucky.star` 从该任务续跑。
+
+`auction-king` 在无敌幸运星之后执行：一键领取竞拍任务奖励，然后打开商城首行天庭御符的购买框，复用最大数量、金币确认及弹窗关闭流程，最后返回首页。`--auction-entry-position` 可配置左侧位置；1–8 可选，第 5 位直接点击，第 6–8 位按首页共有 8 个入口时的底部位置定位。执行前须确认商品、金币价格和可购买状态。
+
+
+### 军团玩法大厅 / 荣耀战场
+
+`legion-glory-battlefield` 从军团页进入玩法大厅 → 荣耀战场 → 高级战场，选择积分 x2.4 的元素破解者首领并开始挑战，直接调用深渊挑战共用退出流程，共执行两轮，然后依次退回玩法大厅和军团。
+运行前确认高级战场开放、首领倍率与剩余两次挑战；不补充次数。可用 `--dry-run` 预演。
+`daily-rewards --from-task legion.glory_battlefield`、`legion-daily-rewards --from-task glory_battlefield` 从军团页续跑；该任务放在军团商店后、征途礼物前。
+2026-11-13 已实机校准导航；两轮退出均由用户手动完成，自动退出复用流程仍待下次有次数时实机验收。

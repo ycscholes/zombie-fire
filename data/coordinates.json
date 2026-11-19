@@ -669,6 +669,11 @@
       "y": 837,
       "description": "battle pass free one-click claim"
     },
+    "pass_reward_dismiss": {
+      "x": 250,
+      "y": 800,
+      "description": "battle pass one-click reward dismissal"
+    },
     "patrol_claim": {
       "x": 347,
       "y": 696,
@@ -889,6 +894,11 @@
       "y": 600,
       "description": "dismiss the seven-day welfare free-reward popup"
     },
+    "work_plan_reward_dismiss": {
+      "x": 270,
+      "y": 810,
+      "description": "work plan sign-in reward dismissal"
+    },
     "work_plan_sign": {
       "x": 387,
       "y": 844,
@@ -959,6 +969,47 @@
       "y": 236,
       "description": "任务窗口右上角关闭（实机确认）"
     },
+    "lucky_star_entry": {
+      "x": 78,
+      "y": 425,
+      "description": "首页左栏无敌幸运星入口",
+      "position": 8
+    },
+    "lucky_star_diamond": {
+      "x": 415,
+      "y": 309,
+      "description": "钻石幸运星标签"
+    },
+    "lucky_star_reagent": {
+      "x": 415,
+      "y": 348,
+      "description": "试剂幸运星标签"
+    },
+    "lucky_star_gold": {
+      "x": 415,
+      "y": 387,
+      "description": "金币幸运星标签"
+    },
+    "lucky_star_like": {
+      "x": 382,
+      "y": 570,
+      "description": "幸运星点赞"
+    },
+    "lucky_star_chest": {
+      "x": 90,
+      "y": 233,
+      "description": "幸运星宝箱"
+    },
+    "lucky_star_dismiss": {
+      "x": 255,
+      "y": 594,
+      "description": "活动面板空白处关闭奖励弹窗"
+    },
+    "lucky_star_close": {
+      "x": 425,
+      "y": 227,
+      "description": "关闭幸运星活动"
+    },
     "auction_entry": {
       "x": 77,
       "y": 333,
@@ -994,6 +1045,31 @@
       "x": 417,
       "y": 254,
       "description": "关闭竞拍之王商城"
+    },
+    "legion_play_hall": {
+      "x": 206,
+      "y": 438,
+      "description": "军团页玩法大厅入口"
+    },
+    "legion_glory_entry": {
+      "x": 323,
+      "y": 302,
+      "description": "玩法大厅荣耀战场卡片进入"
+    },
+    "legion_glory_advanced": {
+      "x": 253,
+      "y": 538,
+      "description": "荣耀战场首页进入高级战场"
+    },
+    "legion_glory_boss_24": {
+      "x": 138,
+      "y": 538,
+      "description": "高级战场左下角积分 x2.4 元素破解者首领"
+    },
+    "legion_glory_start": {
+      "x": 250,
+      "y": 699,
+      "description": "元素破解者首领弹窗开始挑战"
     }
   }
 }

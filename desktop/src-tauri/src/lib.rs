@@ -399,6 +399,44 @@ fn load_app_state(task_ids: Vec<String>, state: State<'_, AppState>) -> LoadedSt
     }
 }
 
+// 读取合并后的业务等待，保留未覆盖的随包默认值。
+#[tauri::command]
+fn load_business_waits(state: State<'_, AppState>) -> Result<Value, String> {
+    let mut defaults: Value = serde_json::from_str(DEFAULT_BUSINESS_WAITS_JSON).map_err(|e| e.to_string())?;
+    let saved: Value = read_json(&state.paths.business_waits)?.unwrap_or_else(|| defaults.clone());
+    if let Some(groups) = saved["waits"].as_object() {
+        for (group, values) in groups {
+            if let Some(values) = values.as_object() {
+                for (name, value) in values {
+                    if defaults["waits"][group].get(name).is_some() {
+                        defaults["waits"][group][name] = value.clone();
+                    }
+                }
+            }
+        }
+    }
+    Ok(defaults)
+}
+
+// 只接受已知等待项及 0–300 秒的有限数值，原子保存供下次运行读取。
+#[tauri::command]
+fn save_business_waits(document: Value, state: State<'_, AppState>) -> Result<(), String> {
+    let defaults: Value = serde_json::from_str(DEFAULT_BUSINESS_WAITS_JSON).map_err(|e| e.to_string())?;
+    if document["schema_version"] != 1 || document.as_object().map(|o| o.len()) != Some(2) {
+        return Err("业务等待配置版本或结构无效".into());
+    }
+    let groups = document["waits"].as_object().ok_or("缺少等待任务组")?;
+    for (group, values) in groups {
+        let known = defaults["waits"][group].as_object().ok_or("未知等待任务组")?;
+        for (name, value) in values.as_object().ok_or("等待任务组必须为对象")? {
+            if !known.contains_key(name) || !value.as_f64().is_some_and(|v| v.is_finite() && (0.0..=300.0).contains(&v)) {
+                return Err(format!("{}.{} 必须是已知等待项，数值为 0 到 300 秒", group, name));
+            }
+        }
+    }
+    write_json_atomic(&state.paths.business_waits, &document)
+}
+
 #[tauri::command]
 fn save_config(config: AppConfig, state: State<'_, AppState>) -> Result<(), String> {
     if state
@@ -958,6 +996,8 @@ pub fn run() {
             get_catalog,
             load_app_state,
             save_config,
+            load_business_waits,
+            save_business_waits,
             restore_defaults,
             check_permissions,
             request_accessibility_permission,

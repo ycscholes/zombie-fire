@@ -13,9 +13,9 @@ class TaskCompositionTests(unittest.TestCase):
         self.bounds = zombie_click.Bounds("WeChat", "com.tencent.xinWeChat", 2, 33, 508, 949)
 
     def test_legion_composes_same_suffix_for_live_and_dry_run(self):
-        tasks = ("daily_cut", "foreign_rewards", "shop", "journey_gifts")
+        tasks = ("daily_cut", "foreign_rewards", "shop", "glory_battlefield", "journey_gifts")
         names = ("_run_legion_daily_cut", "command_legion_reward_claims",
-                 "command_legion_shop_purchases", "command_legion_journey_gifts")
+                 "command_legion_shop_purchases", "command_legion_glory_battlefield", "command_legion_journey_gifts")
         for dry_run in (False, True):
             for start in (None, *tasks):
                 with self.subTest(dry_run=dry_run, start=start):

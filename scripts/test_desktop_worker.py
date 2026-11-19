@@ -28,12 +28,13 @@ class DesktopWorkerTests(unittest.TestCase):
     def test_catalog_exposes_the_daily_task_ids_and_typed_command_arguments(self) -> None:
         catalog = desktop_worker.build_catalog()
 
-        self.assertEqual(len(catalog["daily_tasks"]), 29)
+        self.assertEqual(len(catalog["daily_tasks"]), 31)
         self.assertEqual(catalog["daily_tasks"][0]["id"], "patrol.claim")
-        self.assertEqual(catalog["daily_tasks"][3]["id"], "auction.king")
-        self.assertEqual(catalog["daily_tasks"][4]["id"], "mechanical.shock")
-        self.assertEqual(catalog["daily_tasks"][5]["id"], "armed.descent")
-        self.assertEqual(catalog["daily_tasks"][6]["id"], "mimic.card_library")
+        self.assertEqual(catalog["daily_tasks"][3]["id"], "lucky.star")
+        self.assertEqual(catalog["daily_tasks"][4]["id"], "auction.king")
+        self.assertEqual(catalog["daily_tasks"][5]["id"], "mechanical.shock")
+        self.assertEqual(catalog["daily_tasks"][6]["id"], "armed.descent")
+        self.assertEqual(catalog["daily_tasks"][7]["id"], "mimic.card_library")
         pass_command = next(item for item in catalog["commands"] if item["id"] == "battle-pass-daily")
         self.assertEqual(next(arg for arg in pass_command["args"] if arg["name"] == "card_sea_claim_state")["default"], "available")
         self.assertEqual(

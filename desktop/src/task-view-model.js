@@ -1,5 +1,6 @@
 export const PHASE_NAMES = {
   patrol: "巡逻收益",
+  lucky_star: "无敌幸运星",
   auction_king: "竞拍之王",
   mechanical_shock: "机械震荡",
   armed_descent: "武装降临",
@@ -17,8 +18,22 @@ export const PHASE_NAMES = {
 
 export const PHASE_ORDER = Object.keys(PHASE_NAMES);
 
+// 左侧活动共用展示类目，保留业务阶段用于执行与参数读取。
+const HOME_LEFT_PHASES = new Set(["lucky_star", "auction_king", "mechanical_shock", "armed_descent", "mimic_card_library"]);
+const HOME_REWARD_PHASES = new Set(["battle_pass", "calendar", "welfare", "mail"]);
+export const DAILY_CATEGORY_NAMES = Object.fromEntries(PHASE_ORDER.map((phase) => {
+  const id = dailyCategoryId({ phase });
+  return [id, id === "home_left" ? "首页左侧菜单" : id === "home_rewards" ? "首页奖励" : PHASE_NAMES[phase]];
+}));
+
+export function dailyCategoryId(task) {
+  if (HOME_LEFT_PHASES.has(task.phase)) return "home_left";
+  return HOME_REWARD_PHASES.has(task.phase) ? "home_rewards" : task.phase;
+}
+
 export const DAILY_PHASE_COMMANDS = {
   patrol: "patrol-full-from-home",
+  lucky_star: "lucky-star",
   auction_king: "auction-king",
   mechanical_shock: "mechanical-shock",
   battle_pass: "battle-pass-daily",
@@ -50,10 +65,10 @@ export function groupTasksByPhase(source) {
   const groups = [];
   for (const task of source) {
     let group = groups.at(-1);
-    if (!group || group.phaseId !== task.phase) {
+    if (!group || group.phaseId !== dailyCategoryId(task)) {
       group = {
-        phaseId: task.phase,
-        phase: PHASE_NAMES[task.phase] || task.phase || "日常",
+        phaseId: dailyCategoryId(task),
+        phase: DAILY_CATEGORY_NAMES[dailyCategoryId(task)] || task.phase || "日常",
         tasks: [],
       };
       groups.push(group);
@@ -71,9 +86,10 @@ export function groupTasksByRoute(source) {
       tab = { tabId: task.tab, tab: task.tab || "游戏", modules: [] };
       tabs.push(tab);
     }
+    const moduleName = ["home_left", "home_rewards"].includes(dailyCategoryId(task)) ? DAILY_CATEGORY_NAMES[dailyCategoryId(task)] : task.module;
     let module = tab.modules.at(-1);
-    if (!module || module.module !== task.module) {
-      module = { module: task.module || task.phase || "日常", tasks: [] };
+    if (!module || module.module !== moduleName) {
+      module = { module: moduleName || task.phase || "日常", tasks: [] };
       tab.modules.push(module);
     }
     module.tasks.push(task);
@@ -125,10 +141,6 @@ function argumentValue(config, command, arg) {
   return savedValue;
 }
 
-export function clearCardSeaConfirmation(config) {
-  delete config.command_args?.$shared?.["battle_pass.card_sea_claim_state"];
-}
-
 export function getCommandArgumentValue(config, command, arg) {
   return argumentValue(config, command, arg);
 }
@@ -167,10 +179,7 @@ export function buildDailyPhaseArgs(dailyTasks, commands, config) {
   return Object.fromEntries(phases.map((phase) => {
     const command = commandById.get(DAILY_PHASE_COMMANDS[phase]);
     const excluded = new Set(["from_task"]);
-    // 每日组合仅传递本次明确选择的牌海状态，独立命令的默认值不作为页面观察。
-    if (phase === "battle_pass" && !Object.hasOwn(config.command_args?.$shared ?? {}, "battle_pass.card_sea_claim_state")) {
-      excluded.add("card_sea_claim_state");
-    }
+    // 每日任务复用单条命令的保存值和默认值。
     return [phase, command ? commandArgumentTokens(command, config, excluded) : []];
   }));
 }
@@ -202,4 +211,19 @@ export function groupCommandsByCategory(source) {
     group.commands.push(command);
   }
   return [...groups.values()];
+}
+
+// 单条命令仅展示所属任务的等待组；综合每日命令包含全部组。
+export function commandWaitGroups(commandId, waits) {
+  if (commandId === "daily-rewards") return Object.entries(waits);
+  const exact = {
+    "armed-descent": ["armed"], "mimic-card-library": ["mimic"],
+    "mechanical-shock": ["mechanical_shock"], "battle-pass-daily": ["battle_pass"],
+    "calendar-claim": ["home"], "mail-claim": ["home"], "welfare-claim": ["home"],
+    "legion-journey-gifts": ["legion_journey_gifts"],
+    "legion-daily-rewards": ["legion", "legion_journey_gifts"],
+  };
+  const groups = exact[commandId] ?? (commandId.startsWith("patrol-") ? ["patrol"] : commandId.startsWith("journey-") || commandId === "character-synthesize" ? ["journey"] : commandId.startsWith("base-") ? ["base"] : commandId.startsWith("legion-") ? ["legion"] : []);
+  const homeKeys = { "calendar-claim": ["calendar_top"], "mail-claim": ["right_menu", "mail_entry", "mail_claim_all", "mail_close"], "welfare-claim": ["right_menu", "welfare_entry", "welfare_menu_drag", "welfare_reward_popup_dismiss"] };
+  return groups.filter((group) => waits[group]).map((group) => [group, homeKeys[commandId] ? Object.fromEntries(Object.entries(waits[group]).filter(([name]) => homeKeys[commandId].includes(name))) : waits[group]]);
 }

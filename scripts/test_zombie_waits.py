@@ -82,7 +82,7 @@ class BusinessWaitConfigTests(unittest.TestCase):
             with patch.object(zombie_waits.sys, "_MEIPASS", directory, create=True), patch.dict(
                 os.environ, {zombie_waits.CONFIG_ENV: ""}
             ):
-                self.assertEqual(zombie_waits.load_wait_group("journey")["journey_tab"], 2.5)
+                self.assertEqual(zombie_waits.load_wait_group("journey")["journey_tab"], 3.5)
 
 
 if __name__ == "__main__":

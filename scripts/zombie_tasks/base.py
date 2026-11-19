@@ -57,6 +57,14 @@ def scroll_to_bottom(
     sleep_between(BUSINESS_WAITS["list_scroll"])
 
 
+def exit_challenge(args: argparse.Namespace, points: dict[str, tuple[int, int]], bounds: Bounds) -> None:
+    """共用深渊挑战退出流程：关闭开场提示、暂停、退出，再点击失败返回。"""
+    _click_action(args, points, "reward_dismiss", bounds, business_wait_seconds=BUSINESS_WAITS["abyss_reward_dismiss"])
+    _click_action(args, points, "abyss_pause", bounds)
+    _click_action(args, points, "abyss_pause_exit", bounds)
+    _click_action(args, points, "abyss_fail_return", bounds)
+
+
 def _run_deep_abyss_subtask(
     args: argparse.Namespace,
     points: dict[str, tuple[int, int]],
@@ -65,10 +73,7 @@ def _run_deep_abyss_subtask(
     """深渊挑战：进入挑战后暂停退出，再尝试两次扫荡并返回训练大厅。"""
     _click_action(args, points, "abyss_entry", bounds)
     _click_action(args, points, "abyss_challenge", bounds)
-    _click_action(args, points, "reward_dismiss", bounds, business_wait_seconds=BUSINESS_WAITS["abyss_reward_dismiss"])
-    _click_action(args, points, "abyss_pause", bounds)
-    _click_action(args, points, "abyss_pause_exit", bounds)
-    _click_action(args, points, "abyss_fail_return", bounds)
+    exit_challenge(args, points, bounds)
 
     for index in range(2):
         _click_action(args, points, "abyss_sweep", bounds, reward=True)

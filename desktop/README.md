@@ -95,7 +95,7 @@ npm run self-test -- "/absolute/path/向僵尸开炮日常助手.app/Contents/Ma
   - macOS 可用 `open -t "$HOME/Library/Application Support/app.codex.zombiefire.daily/business_waits.json"` 打开文件。例如只覆盖巡逻广告等待：`{"schema_version":1,"waits":{"patrol":{"patrol_ad_start":35.0}}}`；未列出的值沿用默认值。配置接受 0 到 300 秒的有限数值；未知任务组、等待 ID、错误版本、非法类型或越界值会使 worker 在任务输入前停止。可用 `python3 -m json.tool "$HOME/Library/Application Support/app.codex.zombiefire.daily/business_waits.json" >/dev/null` 检查 JSON 格式。只有首次安装包含外置等待加载逻辑的版本时需要升级一次。
 - 首页左侧入口映射：第 1 位是 `armed_descent_entry` `(77,169)`，按用户指定；第 4 位是 `mimic_card_library_entry` `(77,292)`，依据现有 `y=169、211、333` 间距估算，未实机验证。用户确认当前左侧没有机械震荡；`mechanical_shock_entry` 保留原坐标、不分配位置编号并禁用自动点击，桌面每日计划中也暂时停用该任务，等待新的槽位信息。
 - App 参数表单默认领取状态为“可领取”、动画状态为“已勾选”，任务领取数为 3；普通/广告巡逻次数、军团扫荡次数、基地挑战次数和等待值沿用每日复合命令的现有默认值。它们是表单默认配置，不代表当前游戏页面状态。独立 CLI 的 `mechanical-shock` 默认使用 `checked`/`3`/`available`，`armed-descent` 默认使用 `checked`/`available`/`3`；这些固定假设可由参数覆盖，不代表页面观察。`daily-rewards` 及其他 CLI gate 仍需显式提供，否则相应任务安全跳过。
-- 独立 `battle-pass-daily` 命令默认假设绿色免费“一键领取”和当天直免“签到”均可领取，可通过参数覆盖；默认值不代表页面观察。每日组合任务留空会跳过对应点击并标记部分完成。周日下拉只沿作战计划左侧空边缘拖动一次，坐标为截图布局推断，尚未实机验证。
+- 独立 `battle-pass-daily` 命令默认假设绿色免费“一键领取”和当天直免“签到”均可领取，可通过参数覆盖；默认值不代表页面观察。App 每日组合任务复用单条命令中的领奖设置，牌海列阵未设置时使用“可领取”默认值，保存“已领取”则跳过对应领奖；独立 CLI 留空仍跳过并标记部分完成。周日下拉只沿作战计划左侧空边缘拖动一次，坐标为截图布局推断，尚未实机验证。
 - 实时运行期间可使用界面停止按钮，或按 `⌃⌥⌘K` 请求停止。停止会先等待当前鼠标操作完成；进程未在宽限期内结束时，App 才会强制清理该次启动的进程组。
 - 窗口默认不置顶，避免遮挡游戏和游戏内点击位置。需要时可点击右上角“置顶窗口”。
 - 首页会分别显示辅助功能与 System Events 自动化权限。“检查权限”只读检查；“前往授权”在辅助功能未授权时会发出系统提示并打开辅助功能设置，已授权时会做有界只读的 System Events 检查，必要时可能触发 Apple Events 提示或打开自动化设置。系统不会替用户开启开关；实时任务启动前后端还会再次预检，任一项未就绪都不会启动计划。两项权限都已授权且读取无错误时，提示自动收起；异常状态仍显示。

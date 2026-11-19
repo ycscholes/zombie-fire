@@ -1,9 +1,11 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import { visibleCommands, buildDailyPhaseArgs, clearCardSeaConfirmation, getCommandArgumentValue, groupCommandsByCategory, groupTasksByPhase, groupTasksByRoute, migrateSharedCommandArgs, PHASE_NAMES, PHASE_ORDER, setCommandArgumentValue, shouldExpandPermissionNotice, shouldRenderPermissionNotice } from "./task-view-model.js";
+import { commandWaitGroups, visibleCommands, buildDailyPhaseArgs, getCommandArgumentValue, groupCommandsByCategory, groupTasksByPhase, groupTasksByRoute, migrateSharedCommandArgs, DAILY_CATEGORY_NAMES, dailyCategoryId, setCommandArgumentValue, shouldExpandPermissionNotice, shouldRenderPermissionNotice } from "./task-view-model.js";
 import "./styles.css";
 
 const state = {
+  waits: null,
+  waitsMessage: "",
   catalog: null,
   config: { enabled_task_ids: [], daily_start_task_id: null, last_command: null, command_args: {}, dry_run: true },
   progress: null,
@@ -30,6 +32,7 @@ const state = {
 
 const byId = (id) => document.getElementById(id);
 const ARG_LABELS = {
+  lucky_star_entry_position: "无敌幸运星左侧入口位置",
   auction_entry_position: "竞拍之王左侧入口位置",
   armed_entry_position: "武装降临左侧入口位置",
   mechanical_shock_entry_position: "机械震荡左侧入口位置",
@@ -67,8 +70,8 @@ const ARG_LABELS = {
   pass_work_plan_sign_state: "当天作战计划直免签到状态（本次确认）",
   free_claim_state: "通行证绿色一键领取状态（本次确认）",
   work_plan_sign_state: "当天作战计划直免签到状态（本次确认）",
-  card_sea_claim_state: "牌海列阵免费一键领取状态（本次确认）",
-  pass_card_sea_claim_state: "牌海列阵免费一键领取状态（本次确认）",
+  card_sea_claim_state: "牌海列阵免费一键领取状态",
+  pass_card_sea_claim_state: "牌海列阵免费一键领取状态",
   mimic_skip_animation_state: "拟态牌库跳过动画状态（本次确认）",
   mimic_free_draw_state: "拟态牌库免费抽取状态（本次确认）",
   mimic_task_claims: "拟态牌库当前首行可领奖数（本次确认）",
@@ -107,6 +110,7 @@ const TASK_CHOICE_NAMES = {
   daily_cut: "军团每日一刀",
   foreign_rewards: "军团异域挑战奖励",
   shop_purchases: "军团商店采购",
+  glory_battlefield: "荣耀战场",
   journey_gifts: "军团征途礼物",
   "pass.daily": "通行证与作战计划签到",
   "mechanical.shock": "机械震荡",
@@ -206,9 +210,9 @@ function renderDaily() {
   const selectedIndex = selected ? tasks().findIndex((task) => task.id === selected.id) : -1;
   const sourceAfterStart = selectedIndex >= 0 ? tasks().slice(selectedIndex).filter((task) => enabled.has(task.id)) : [];
   const available = tasks().filter((task) => !enabled.has(task.id));
-  const phaseCounts = new Map(PHASE_ORDER.map((phaseId) => [phaseId, { total: 0, enabled: 0 }]));
+  const phaseCounts = new Map(Object.keys(DAILY_CATEGORY_NAMES).map((phaseId) => [phaseId, { total: 0, enabled: 0 }]));
   for (const task of tasks()) {
-    const count = phaseCounts.get(task.phase);
+    const count = phaseCounts.get(dailyCategoryId(task));
     if (count) {
       count.total += 1;
       if (enabled.has(task.id)) count.enabled += 1;
@@ -217,7 +221,7 @@ function renderDaily() {
   const allEnabledCount = enabledTasks().length;
   const phaseFilters = [
     { id: "all", name: "全部", count: { enabled: allEnabledCount, total: tasks().length } },
-    ...PHASE_ORDER.map((phaseId) => ({ id: phaseId, name: PHASE_NAMES[phaseId], count: phaseCounts.get(phaseId) })),
+    ...Object.keys(DAILY_CATEGORY_NAMES).map((phaseId) => ({ id: phaseId, name: DAILY_CATEGORY_NAMES[phaseId], count: phaseCounts.get(phaseId) })),
   ].map((phase) => `<button type="button" class="phase-filter ${state.selectedTaskPhase === phase.id ? "phase-filter-active" : ""}" data-phase-filter="${escapeHtml(phase.id)}" aria-pressed="${state.selectedTaskPhase === phase.id}"><span>${escapeHtml(phase.name)}</span><small>${phase.count.enabled}/${phase.count.total}</small></button>`).join("");
   const renderTask = (task) => {
     const isEnabled = enabled.has(task.id);
@@ -231,7 +235,7 @@ function renderDaily() {
   };
   const rows = groups.map((tab, tabIndex) => {
     const modules = tab.modules.map((module, moduleIndex) => {
-      const visibleTasks = module.tasks.filter((task) => state.selectedTaskPhase === "all" || task.phase === state.selectedTaskPhase);
+      const visibleTasks = module.tasks.filter((task) => state.selectedTaskPhase === "all" || dailyCategoryId(task) === state.selectedTaskPhase);
       if (!visibleTasks.length) return "";
       const moduleTasks = module.tasks.map((task) => task.id);
       const selectedCount = moduleTasks.filter((id) => enabled.has(id)).length;
@@ -251,7 +255,7 @@ function renderDaily() {
         <div class="head-actions"><span class="count-pill"><b>${enabled.size}</b><span>已启用</span></span><button class="icon-button" data-action="reset-plan" title="恢复每日默认任务" ${state.isRunning || state.configError ? "disabled" : ""}>↺</button></div>
       </div>
       <div class="task-tools"><label class="field-label" for="add-task">添加现有任务</label><div class="add-row"><select id="add-task" ${available.length && !state.isRunning && !state.configError ? "" : "disabled"}><option value="">${available.length ? "选择一个已移除任务" : "全部任务已在计划中"}</option>${groupTasksByPhase(available).map((group) => `<optgroup label="${escapeHtml(group.phase)}">${group.tasks.map((task) => `<option value="${escapeHtml(task.id)}">${escapeHtml(task.name)}</option>`).join("")}</optgroup>`).join("")}</select><button class="button button-secondary" data-action="add-task" ${available.length && !state.isRunning && !state.configError ? "" : "disabled"}>添加</button></div></div>
-      <div class="phase-filters" aria-label="按执行阶段筛选任务">${phaseFilters}</div>
+      <div class="phase-filters" aria-label="按类目筛选任务">${phaseFilters}</div>
       <div class="tasks-scroll">${rows || `<div class="empty-state">worker 尚未返回每日任务目录。</div>`}</div>
       <div class="planner-foot"><span class="muted">顺序跟随业务目录 · ${enabledTasks().length} 个任务启用</span><label class="switch-label"><input type="checkbox" data-setting="dry_run" ${state.config.dry_run ? "checked" : ""} ${state.isRunning || state.configError ? "disabled" : ""}><span class="switch-track"></span><span>模拟运行</span></label></div>
     </section>
@@ -355,12 +359,21 @@ function renderCommand() {
       <label class="command-field command-select"><span>操作命令</span><select id="command-select" ${state.configError || state.isRunning ? "disabled" : ""}>${groupCommandsByCategory(commands()).map((group) => `<optgroup label="${escapeHtml(group.category)}">${group.commands.map((item) => `<option value="${escapeHtml(item.id)}" ${item.id === command.id ? "selected" : ""}>${escapeHtml(item.name)}</option>`).join("")}</optgroup>`).join("")}</select></label>
       <div class="command-description"><span class="description-mark">i</span><div><strong>${escapeHtml(command.name)}</strong><p>${escapeHtml(commandDescription(command))}</p><span>入口页面：${escapeHtml(entryPage)}</span></div></div>
       <div class="argument-grid">${args.map((arg) => fieldControl(arg, getCommandArgumentValue(state.config, command, arg), command.id)).join("") || `<div class="muted">此命令不需要额外参数。</div>`}</div>
+      ${renderBusinessWaits(command.id)}
       <div class="command-foot"><label class="switch-label"><input type="checkbox" data-setting="dry_run" ${state.config.dry_run ? "checked" : ""} ${state.isRunning || state.configError ? "disabled" : ""}><span class="switch-track"></span><span>模拟运行</span></label><span class="muted">参数以独立数组传递</span></div>
     </section><aside class="plan-aside"><section class="panel operation-panel command-operation">
       <div class="operation-title"><div><div class="eyebrow">READY CHECK</div><h3>运行摘要</h3></div><span class="state-lamp ${statusTone()}"></span></div>
       <div class="summary-line"><span>当前命令</span><strong>${escapeHtml(command.name)}</strong></div><div class="summary-line"><span>需要页面</span><strong>${escapeHtml(entryPage)}</strong></div><div class="summary-line"><span>运行方式</span><strong>${state.config.dry_run ? "模拟，不发送输入" : "实时输入"}</strong></div>
       ${renderRunProgress()}<button class="button button-primary run-button" data-action="run-command" ${state.isRunning || state.configError ? "disabled" : ""}>▶　${state.config.dry_run ? "模拟运行" : "执行命令"}</button><button class="button button-stop run-button" data-action="stop" ${state.isRunning ? "" : "disabled"}>■　停止（⌃⌥⌘K）</button><p class="fine-print">脚本会检查游戏窗口与输入条件；执行前请确认入口页面、可用次数与资源条件。</p>
     </section></aside></div>`;
+}
+
+// 按业务组编辑秒数；保存到 worker 已使用的外置等待文件。
+function renderBusinessWaits(commandId) {
+  const groups = state.waits ? commandWaitGroups(commandId, state.waits.waits) : [];
+  if (state.waits && !groups.length) return "";
+  const names = { base: "基地", home: "首页", journey: "征途", patrol: "巡逻", legion: "军团", legion_journey_gifts: "军团征途礼物", armed: "武装降临", mimic: "拟态牌库", mechanical_shock: "机械震荡", battle_pass: "通行证" };
+  return `<section class="business-waits"><h3>任务业务等待时间</h3><p>单位：秒（0–300）。保存后下次运行生效。</p><button class="button button-secondary" data-action="load-waits">读取 / 刷新设置</button>${state.waits ? `<form id="business-waits-form">${groups.map(([group, values]) => `<details><summary>${escapeHtml(names[group] || group)}</summary><div class="argument-grid">${Object.entries(values).map(([name, value]) => `<label class="command-field"><span>${escapeHtml(group === "journey" && name === "journey_tab" ? "进入征途页面后等待" : name)}</span><input type="number" min="0" max="300" step="any" required data-wait-group="${escapeHtml(group)}" data-wait-name="${escapeHtml(name)}" value="${escapeHtml(value)}"></label>`).join("")}</div></details>`).join("")}<button type="button" class="button" data-action="save-waits">保存业务等待</button></form>` : ""}<p>${escapeHtml(state.waitsMessage)}</p></section>`;
 }
 
 function renderLogs() {
@@ -376,6 +389,8 @@ function logTime(entry) {
 }
 
 function render() {
+  // 整页重绘会重建列表容器，保留位置，避免勾选或批量更新后跳回顶部。
+  const taskScrollTop = document.querySelector(".tasks-scroll")?.scrollTop ?? 0;
   if (!state.catalog) {
     byId("app").innerHTML = `<main class="loading-screen"><div class="brand-mark">ZF</div><p>正在载入本地任务目录…</p><span>${escapeHtml(state.error || "检查独立运行组件")}</span></main>`;
     return;
@@ -391,6 +406,8 @@ function render() {
     </main>
     <footer class="app-footer"><span>本地执行 · 进度保存在用户数据目录</span><span>紧急停止 <kbd>⌃</kbd><kbd>⌥</kbd><kbd>⌘</kbd><kbd>K</kbd></span><span>任务完成 ≠ 奖励已验证</span></footer>
   </div>`;
+  const taskList = document.querySelector(".tasks-scroll");
+  if (taskList) taskList.scrollTop = taskScrollTop;
 }
 
 function appendLog(event) {
@@ -417,8 +434,6 @@ function normalizeConfig(config, taskIds) {
   const enabled = taskIds.filter((id) => source.includes(id) && allowed.has(id));
   const start = enabled.includes(config.daily_start_task_id) ? config.daily_start_task_id : enabled[0] ?? null;
   const migrated = migrateSharedCommandArgs(config, commands());
-  // 牌海列阵领奖状态需要每次重新观察，不能沿用上次保存的值。
-  clearCardSeaConfirmation(migrated);
   return { ...migrated, enabled_task_ids: enabled, daily_start_task_id: start, command_args: migrated.command_args, dry_run: config.dry_run ?? true };
 }
 
@@ -468,6 +483,7 @@ async function init() {
       state.permissionError = `无法读取 macOS 权限状态：${error}`;
     }
     state.catalog = await invoke("get_catalog");
+    try { state.waits = await invoke("load_business_waits"); } catch (error) { state.waitsMessage = String(error); }
     state.selectedCommandId = state.catalog.commands?.[0]?.id ?? null;
     const taskIds = tasks().map((task) => task.id);
     const data = await invoke("load_app_state", { taskIds });
@@ -561,8 +577,6 @@ async function beginRun(mode) {
       phase_args: sharedPhaseRun ? buildDailyPhaseArgs(phaseTasks, commands(), state.config) : {},
       dry_run: Boolean(state.config.dry_run),
     };
-    // 请求已捕获本次状态；清除持久配置，避免后续运行沿用旧观察。
-    clearCardSeaConfirmation(state.config);
     if (mode === "command" && command) state.config.last_command = command.id;
     state.isRunning = true;
     state.stopRequested = false;
@@ -691,6 +705,26 @@ document.addEventListener("click", async (event) => {
   if (!action) return;
   if (state.configError && !["restore-defaults", "stop", "check-permissions", "request-permissions"].includes(action)) return;
   if (action === "check-permissions") return handlePermissionAction("check");
+  if (action === "load-waits" || action === "save-waits") {
+    try {
+      if (action === "load-waits") {
+        state.waits = await invoke("load_business_waits");
+        state.waitsMessage = "已读取当前设置";
+      } else {
+        const form = byId("business-waits-form");
+        if (!form.reportValidity()) return;
+        const document = structuredClone(state.waits);
+        form.querySelectorAll("[data-wait-name]").forEach((input) => {
+          document.waits[input.dataset.waitGroup][input.dataset.waitName] = Number(input.value);
+        });
+        await invoke("save_business_waits", { document });
+        state.waits = document;
+        state.waitsMessage = "已保存，下次运行生效";
+      }
+    } catch (error) { state.waitsMessage = String(error); }
+    render();
+    return;
+  }
   if (action === "request-permissions") return handlePermissionAction("request");
   if (action === "run-daily") return beginRun("daily");
   if (action === "run-command") return beginRun("command");

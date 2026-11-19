@@ -157,8 +157,40 @@ def _run_legion_daily_cut(args: argparse.Namespace) -> int:
     return 0
 
 
+def command_legion_glory_battlefield(args: argparse.Namespace) -> int:
+    """玩法大厅荣耀战场：高级战场 x2.4 首领挑战退出两轮，再逐级返回军团。"""
+    from .base import exit_challenge
+
+    bounds = prepare_command_bounds(args)
+    args.active_bounds = bounds
+    entry = ("legion_play_hall", "legion_glory_entry")
+    # 每次失败返回荣耀首页，第二轮必须重新进入高级战场并选择首领。
+    challenge = ("legion_glory_advanced", "legion_glory_boss_24", "legion_glory_start")
+    exit_actions = ("reward_dismiss", "abyss_pause", "abyss_pause_exit", "abyss_fail_return")
+    returns = ("back_bottom_left", "back_bottom_left")
+    points = scaled_points(bounds, *entry, *challenge, *exit_actions, *returns)
+    if args.dry_run:
+        print(f"legion glory battlefield dry-run: steps={entry + (challenge + exit_actions) * 2 + returns}, points={points}; times=2")
+        return 0
+    set_phase_state(args, "legion_glory_navigation_in_progress")
+    for action in entry:
+        perform_action(action, *points[action], args.backend, bounds, BUSINESS_WAITS)
+    for index in range(2):
+        for action in challenge:
+            perform_action(action, *points[action], args.backend, bounds, BUSINESS_WAITS)
+        # 不另写战斗退出动作，直接复用深渊挑战现有实现与业务等待。
+        set_phase_state(args, "legion_glory_battle_in_progress")
+        exit_challenge(args, points, bounds)
+        print(f"legion glory battlefield: challenge exit {index + 1}/2 attempted", flush=True)
+    for action in returns:
+        perform_click(*points[action], args.backend, bounds)
+    set_phase_state(args, "legion_opened")
+    print("legion glory battlefield complete: attempted two challenge exits; returned to Legion", flush=True)
+    return 0
+
+
 def command_legion_daily_rewards(args: argparse.Namespace) -> int:
-    """军团每日任务：依次执行每日一刀、异域挑战领奖、商店购买和征途赠礼。"""
+    """军团每日任务：依次执行每日一刀、异域挑战领奖、商店购买、荣耀战场和征途赠礼。"""
     selection = select_enabled_task_suffix(
         LOCAL_TASK_IDS["legion-daily-rewards"],
         getattr(args, "from_task", None),
@@ -189,6 +221,8 @@ def command_legion_daily_rewards(args: argparse.Namespace) -> int:
         "daily_cut": _run_legion_daily_cut,
         "foreign_rewards": command_legion_reward_claims,
         "shop": command_legion_shop_purchases,
+        # 玩法大厅的荣耀战场放在征途赠礼前，维持征途赠礼最后执行。
+        "glory_battlefield": command_legion_glory_battlefield,
         "journey_gifts": command_legion_journey_gifts,
     }
     # 模拟与真实执行共用同一子任务顺序，桌面事件包住每个既有处理器。
