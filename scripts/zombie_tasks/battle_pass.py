@@ -49,7 +49,7 @@ def command_battle_pass_daily(args: argparse.Namespace) -> int:
     needs_free_claim = free_state == "available"
     needs_work_plan_sign = sign_state == "available"
 
-    # 三个奖励均已领或未确认时不导航；未知状态只报告跳过，不发送输入。
+    # 无可领取或状态未确认时直接结束；未知状态只报告跳过，不发送输入。
     if not needs_free_claim and not needs_work_plan_sign and card_state != "available":
         report_desktop_task(args, task_id, "skipped" if missing else "completed")
         return 0
@@ -58,7 +58,7 @@ def command_battle_pass_daily(args: argparse.Namespace) -> int:
     args.active_bounds = bounds
     names = (
         "pass_entry", "pass_free_claim", "work_plan_tab", sign_action,
-        "card_sea_tab", "card_sea_claim", "card_sea_reward_dismiss", "reward_dismiss", "back_bottom_left",
+        "card_sea_tab", "card_sea_claim", "card_sea_reward_dismiss", "pass_reward_dismiss", "work_plan_reward_dismiss", "back_bottom_left",
     )
     points = scaled_points(bounds, *names)
     if args.dry_run:
@@ -82,10 +82,9 @@ def command_battle_pass_daily(args: argparse.Namespace) -> int:
         # 2. 绿色一键领取复用共享领奖循环；已领或未知状态都不触碰该按钮。
         run_reward_claim_cycle(
             claim_point=points["pass_free_claim"],
-            dismiss_point=points["reward_dismiss"],
+            dismiss_point=points["pass_reward_dismiss"],
             bounds=bounds,
             backend_name=args.backend,
-            claim_wait=PASS_WAITS["claim_refresh"],
             claim_click=perform_reward_click,
             dismiss_click=perform_dismiss_click,
             sleep_fn=sleep_between,
@@ -112,10 +111,9 @@ def command_battle_pass_daily(args: argparse.Namespace) -> int:
         # 5. 只按本机星期选当天对应行；复用该行的校准 Action 和共享领奖循环。
         run_reward_claim_cycle(
             claim_point=points[sign_action],
-            dismiss_point=points["reward_dismiss"],
+            dismiss_point=points["work_plan_reward_dismiss"],
             bounds=bounds,
             backend_name=args.backend,
-            claim_wait=PASS_WAITS["claim_refresh"],
             claim_click=perform_reward_click,
             dismiss_click=perform_dismiss_click,
             sleep_fn=sleep_between,
@@ -139,7 +137,6 @@ def command_battle_pass_daily(args: argparse.Namespace) -> int:
                 dismiss_point=points["card_sea_reward_dismiss"],
                 bounds=bounds,
                 backend_name=args.backend,
-                claim_wait=PASS_WAITS["claim_refresh"],
                 claim_click=perform_reward_click,
                 dismiss_click=perform_dismiss_click,
                 sleep_fn=sleep_between,

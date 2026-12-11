@@ -1,9 +1,13 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
-  buildDailyPhaseArgs,
+  commandWaitGroups,
   clearCardSeaConfirmation,
+  DAILY_CATEGORY_NAMES,
+  dailyCategoryId,
+  buildDailyPhaseArgs,
   groupCommandsByCategory,
+  visibleCommands,
   groupTasksByPhase,
   groupTasksByRoute,
   getCommandArgumentValue,
@@ -21,13 +25,7 @@ test("saved entry position is reused by daily phase", () => {
   assert.deepEqual(buildDailyPhaseArgs([{ phase: "armed_descent" }], [command], restored), { armed_descent: ["--armed-entry-position", "4"] });
 });
 
-test("card sea confirmation is cleared without changing other saved settings", () => {
-  const config = { command_args: { $shared: { "battle_pass.card_sea_claim_state": "available", "battle_pass.free_claim_state": "claimed" } } };
-  clearCardSeaConfirmation(config);
-  assert.deepEqual(config.command_args.$shared, { "battle_pass.free_claim_state": "claimed" });
-});
-
-test("daily pass only forwards an explicitly selected card sea state", () => {
+test("daily pass only forwards an explicitly saved card sea state", () => {
   const command = { id: "battle-pass-daily", args: [{ name: "card_sea_claim_state", flag: "--card-sea-claim-state", shared_key: "battle_pass.card_sea_claim_state", default: "available" }] };
   const tasks = [{ phase: "battle_pass" }];
   assert.deepEqual(buildDailyPhaseArgs(tasks, [command], { command_args: {} }), { battle_pass: [] });
@@ -44,7 +42,7 @@ test("consecutive tasks sharing a phase id render as one Chinese-labeled group",
 
   assert.deepEqual(groupTasksByPhase(tasks), [
     { phaseId: "patrol", phase: "巡逻收益", tasks: tasks.slice(0, 2) },
-    { phaseId: "calendar", phase: "日历礼包", tasks: tasks.slice(2) },
+    { phaseId: "home_rewards", phase: "首页奖励", tasks: tasks.slice(2) },
   ]);
 });
 
@@ -164,6 +162,51 @@ test("permission notice collapses whenever accessibility is granted without a re
   }
   assert.equal(shouldExpandPermissionNotice({ platform: "macos", accessibility: "granted", automation: "not_checked" }, "read failed"), true);
   assert.equal(shouldExpandPermissionNotice({ platform: "macos", accessibility: "denied", automation: "not_checked" }), true);
+});
+
+test("command selection hides the internal patrol batch and retains the home entry", () => {
+  assert.deepEqual(visibleCommands([{id: "patrol-ads-batch"}, {id: "patrol-ads-from-home"}]).map(c => c.id), ["patrol-ads-from-home"]);
+});
+
+test("首页左侧菜单合并显示，保留任务顺序与业务阶段", () => {
+  const phases = ["lucky_star", "auction_king", "mechanical_shock", "armed_descent", "mimic_card_library"];
+  const tasks = phases.map((phase) => ({ id: phase, phase, tab: "首页", module: phase }));
+  assert.deepEqual(tasks.map(dailyCategoryId), phases.map(() => "home_left"));
+  assert.equal(DAILY_CATEGORY_NAMES.home_left, "首页左侧菜单");
+  assert.equal(groupTasksByPhase(tasks).length, 1);
+  const modules = groupTasksByRoute(tasks)[0].modules;
+  assert.equal(modules.length, 1);
+  assert.equal(modules[0].module, "首页左侧菜单");
+  assert.deepEqual(modules[0].tasks.map((task) => task.phase), phases);
+  for (const phase of ["patrol", "legion"]) assert.equal(dailyCategoryId({ phase }), phase);
+});
+
+test("首页四项奖励合并为一组并保留业务阶段", () => {
+  const phases = ["battle_pass", "calendar", "welfare", "mail"];
+  const tasks = phases.map((phase) => ({ id: phase, phase, tab: "首页", module: phase }));
+  assert.deepEqual(tasks.map(dailyCategoryId), phases.map(() => "home_rewards"));
+  assert.equal(DAILY_CATEGORY_NAMES.home_rewards, "首页奖励");
+  assert.equal(groupTasksByPhase(tasks).length, 1);
+  const modules = groupTasksByRoute(tasks)[0].modules;
+  assert.equal(modules.length, 1);
+  assert.equal(modules[0].module, "首页奖励");
+  assert.deepEqual(modules[0].tasks.map((task) => task.phase), phases);
+});
+
+test("业务等待随单条命令过滤，首页命令只显示相关项", () => {
+  const waits = {
+    home: { calendar_top: 0.3, mail_entry: 0.3, mail_claim_all: 0.5 },
+    journey: { journey_tab: 3.5 },
+    armed: { entry: 0.5, task_refresh: 0.5, ad_close: 2 },
+  };
+  const home = { calendar_top: 0.3, mail_entry: 0.3 };
+  const armed = { entry: 0.5 };
+  assert.deepEqual(commandWaitGroups("calendar-claim", waits), [["home", { calendar_top: 0.3 }]]);
+  assert.deepEqual(commandWaitGroups("mail-claim", waits), [["home", { mail_entry: 0.3 }]]);
+  assert.deepEqual(commandWaitGroups("journey-library", waits), [["journey", waits.journey]]);
+  assert.deepEqual(commandWaitGroups("armed-descent", waits), [["armed", armed]]);
+  assert.deepEqual(commandWaitGroups("lucky-star", waits), []);
+  assert.deepEqual(commandWaitGroups("daily-rewards", waits), [["home", home], ["journey", waits.journey], ["armed", armed]]);
 });
 
 test("card sea confirmation is consumed without changing other saved settings", () => {

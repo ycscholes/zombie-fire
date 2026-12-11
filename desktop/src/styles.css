@@ -245,3 +245,11 @@ kbd { display: inline-grid; place-items: center; min-width: 14px; height: 15px; 
   .tasks-scroll { max-height: 444px; }
   .machine-badge { display: none; }
 }
+
+/* 业务等待沿用命令参数的字号与网格，避免默认标题和折叠栏字号突兀。 */
+.business-waits { margin-top: 20px; padding-top: 16px; border-top: 1px solid var(--line-soft); }
+.business-waits h3 { font-size: 11px; font-weight: 600; color: #e8e1d5; }
+.business-waits p { margin: 6px 0 12px; font-size: 10px; color: #aaa99c; line-height: 1.5; }
+.business-waits details { margin: 12px 0; }
+.business-waits summary { font-size: 11px; color: #d8c9a9; cursor: pointer; }
+.business-waits .argument-grid { margin-top: 12px; }

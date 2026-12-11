@@ -1,14 +1,30 @@
-"""牌海列阵的本次确认、调用顺序与参数传递测试；无真实输入。"""
+"""牌海列阵与通行证状态的本次确认、调用顺序与参数传递测试；无真实输入。"""
 import argparse
 import contextlib
 import io
 import unittest
 from unittest.mock import patch
+
 from scripts import zombie_click as cli, desktop_worker
 from scripts.zombie_tasks import battle_pass
 
 
 class CardSeaTests(unittest.TestCase):
+    def test_no_available_rewards_does_not_open_window(self):
+        """无可领取项目时不打开窗口。"""
+        for state in (None, "claimed"):
+            args = argparse.Namespace(dry_run=False, backend="background", free_claim_state=state, work_plan_sign_state=state, card_sea_claim_state=state)
+            with self.subTest(state=state), patch.object(battle_pass, "prepare_command_bounds", side_effect=AssertionError("unexpected window access")), patch.object(battle_pass, "report_desktop_task"):
+                self.assertEqual(battle_pass.command_battle_pass_daily(args), 0)
+
+    def test_unknown_card_state_does_not_open_card_tab(self):
+        """未知牌海状态时不切到牌海页签。"""
+        args = argparse.Namespace(dry_run=False, backend="background", free_claim_state="available", work_plan_sign_state="claimed", card_sea_claim_state=None)
+        events = []
+        with patch.object(battle_pass, "prepare_command_bounds", return_value=object()), patch.object(battle_pass, "scaled_points", side_effect=lambda bounds, *names: {n: (n, 0) for n in names}), patch.object(battle_pass, "perform_click"), patch.object(battle_pass, "perform_tab_click", side_effect=lambda name, *a: events.append(name)), patch.object(battle_pass, "run_reward_claim_cycle"), patch.object(battle_pass, "sleep_between"), patch.object(battle_pass, "set_phase_state"), patch.object(battle_pass, "report_desktop_task"):
+            battle_pass.command_battle_pass_daily(args)
+        self.assertNotIn("card_sea_tab", events)
+
     def test_no_confirmation_never_prepares_window_or_posts_input(self):
         """缺失本次确认时不能准备窗口或发送鼠标事件。"""
         args = argparse.Namespace(dry_run=False, backend='background')
@@ -37,3 +53,7 @@ class CardSeaTests(unittest.TestCase):
         self.assertEqual(status, 'dry_run_completed')
         self.assertTrue(any('card_sea_claim=available' in e.get('message', '') for e in events))
         self.assertEqual(cli.build_parser().parse_args(['battle-pass-daily']).card_sea_claim_state, 'available')
+
+
+if __name__ == "__main__":
+    unittest.main()

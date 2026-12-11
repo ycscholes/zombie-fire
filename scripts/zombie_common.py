@@ -9,6 +9,7 @@ import math
 import os
 import random
 import sys
+import tempfile
 import time
 from dataclasses import dataclass, replace
 from datetime import datetime
@@ -35,7 +36,8 @@ POST_CLICK_WAIT_MIN = 0.8
 POST_CLICK_WAIT_MAX = 1.0
 TAB_POST_CLICK_EXTRA_SECONDS = 0.5
 MIN_WAIT_SECONDS = 0.5
-REWARD_POST_ACTION_MIN_SECONDS = 1.85
+REWARD_POST_ACTION_MIN_SECONDS = 0.5
+REWARD_DISMISS_INTERVAL_SECONDS = 0.5
 DISMISS_POST_ACTION_MIN_SECONDS = 0.2
 CLICK_HOLD_SECONDS = 0.08
 CLICK_HOLD_MILLISECONDS = 80
@@ -697,6 +699,30 @@ def ensure_cgclick() -> bool:
     return False
 
 
+def read_screen_text(x: int, y: int, width: int, height: int) -> set[str]:
+    """只识别当前绑定游戏窗口内的商品卡片，截图或识别失败时跳过领取。"""
+    target = prepare_input_target()
+    bounds = target.bounds
+    left, top = x - bounds.x, y - bounds.y
+    if min(left, top) < 0 or width <= 0 or height <= 0 or left + width > bounds.width or top + height > bounds.height:
+        return set()
+    try:
+        with tempfile.TemporaryDirectory(prefix="zombie-card-") as folder:
+            image = Path(folder) / "game.png"
+            subprocess.run(
+                ["/usr/sbin/screencapture", "-x", "-o", "-l", str(target.window_id), str(image)],
+                capture_output=True, check=True, timeout=5,
+            )
+            result = subprocess.run(
+                [str(background_input._resolve_helper_path()), "read-text", str(image),
+                 *map(str, (left, top, width, height, bounds.width, bounds.height))],
+                capture_output=True, text=True, check=True, timeout=10,
+            )
+    except (OSError, subprocess.SubprocessError):
+        return set()
+    return {"".join(line.split()) for line in result.stdout.splitlines()}
+
+
 def click_system_events(x: int, y: int) -> bool:
     """历史 System Events 输入入口明确拒绝，避免改动当前前台应用。"""
     raise ClickDeliveryError("旧 System Events 输入已停用；请通过绑定目标窗口的 background 后端操作")
@@ -825,7 +851,10 @@ def perform_dismiss_click(
     backend: str,
     expected_bounds: Bounds,
 ) -> str:
-    """Dismiss a reward popup without adding a fixed post-dismiss wait."""
+    """先点奖励标题下方展开全部奖励，再等 0.5 秒关闭弹窗。"""
+    reveal_x, reveal_y = scale_point(ACTIONS["reward_reveal"], expected_bounds)
+    perform_click(reveal_x, reveal_y, backend, expected_bounds, False)
+    _wait(REWARD_DISMISS_INTERVAL_SECONDS)
     return perform_click(x, y, backend, expected_bounds, False, DISMISS_POST_ACTION_MIN_SECONDS)
 
 
@@ -942,10 +971,13 @@ def perform_action(
     """Deliver a named action and its one configured business wait."""
     if pre_wait_seconds is not None:
         sleep_between(pre_wait_seconds)
-    if kind == "dismiss":
+    if kind == "reward" or (kind is None and action_name in REWARD_ACTION_NAMES):
+        return perform_reward_click(x, y, backend, expected_bounds)
+    if kind == "dismiss" or (kind is None and (
+        action_name.endswith(("reward_dismiss", "reward_popup_dismiss"))
+        or action_name == "lucky_star_dismiss"
+    )):
         result = perform_dismiss_click(x, y, backend, expected_bounds)
-    elif kind == "reward" or action_name in REWARD_ACTION_NAMES:
-        result = perform_reward_click(x, y, backend, expected_bounds)
     elif kind == "tab" or action_name in BOTTOM_TAB_ACTION_NAMES:
         result = perform_tab_click(x, y, backend, expected_bounds)
     else:
@@ -1001,7 +1033,6 @@ def run_ad_reward_cycle(
     bounds: Bounds,
     backend_name: str,
     ad_wait: float,
-    close_wait: float,
     ensure_ready: bool = False,
     start_click=None,
     close_click=None,
@@ -1010,8 +1041,8 @@ def run_ad_reward_cycle(
     readiness_fn=None,
 ) -> str:
     """共享广告奖励原语：观看一次、关闭广告、可选检查回到游戏、关闭奖励，绝不重试。"""
-    start = start_click or perform_reward_click
-    close = close_click or perform_click
+    start = start_click or perform_click
+    close = close_click or perform_reward_click
     dismiss = dismiss_click or perform_dismiss_click
     wait = sleep_fn or sleep_between
     ready = readiness_fn or ensure_game_ready_after_ad
@@ -1019,8 +1050,6 @@ def run_ad_reward_cycle(
     if ad_wait > 0:
         wait(ad_wait)
     backend = close(close_point[0], close_point[1], backend_name, bounds)
-    if close_wait > 0:
-        wait(close_wait)
     if ensure_ready:
         ready(bounds)
     return dismiss(dismiss_point[0], dismiss_point[1], backend_name, bounds)
@@ -1032,19 +1061,16 @@ def run_reward_claim_cycle(
     dismiss_point: tuple[int, int],
     bounds: Bounds,
     backend_name: str,
-    claim_wait: float,
     dismiss_wait: float = 0,
     claim_click=None,
     dismiss_click=None,
     sleep_fn=None,
 ) -> str:
-    """共享领奖原语：至多领取一次，等待刷新后关闭一次奖励弹窗。"""
+    """共享领奖原语：至多领取一次，等待 0.5 秒后展开全部奖励，再等 0.5 秒关闭。"""
     if claim_point is not None:
         print("reward claim: clicking claim button", flush=True)
         (claim_click or perform_reward_click)(claim_point[0], claim_point[1], backend_name, bounds)
         print("reward claim: claim click completed", flush=True)
-        if claim_wait > 0:
-            (sleep_fn or sleep_between)(claim_wait)
     print("reward claim: clicking reward dismissal", flush=True)
     result = (dismiss_click or perform_dismiss_click)(
         dismiss_point[0], dismiss_point[1], backend_name, bounds

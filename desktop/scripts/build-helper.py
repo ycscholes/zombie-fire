@@ -34,7 +34,7 @@ def main() -> int:
             "-framework",
             "AppKit",
             "-framework",
-            "ApplicationServices",
+            "ApplicationServices", "-DZF_ENABLE_OCR", "-framework", "Vision",
             "-o",
             str(binary),
         ],

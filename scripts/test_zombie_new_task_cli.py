@@ -74,16 +74,16 @@ class SyncedTaskCliTests(unittest.TestCase):
         self.assertEqual([e['task_id'] for e in events if e['type'] == 'task_finished'], expected)
 
     def test_character_is_last_and_cli_can_resume_directly_there(self):
-        """角色合成位于29项任务末尾；CLI从该起点不能重新执行较早任务。"""
+        """角色合成位于33项任务末尾；CLI从该起点不能重新执行较早任务。"""
         from scripts.zombie_tasks.resume import DAILY_TASK_IDS
-        self.assertEqual(len(DAILY_TASK_IDS), 29)
+        self.assertEqual(len(DAILY_TASK_IDS), 33)
         self.assertEqual(DAILY_TASK_IDS[-1], 'character.role')
         self.assertLess(DAILY_TASK_IDS.index('auction.king'), DAILY_TASK_IDS.index('mechanical.shock'))
         self.assertLess(DAILY_TASK_IDS.index('mimic.card_library'), DAILY_TASK_IDS.index('pass.daily'))
         with contextlib.redirect_stdout(io.StringIO()) as output, patch.object(common.background_input, 'run', side_effect=AssertionError('unexpected native input')):
             self.assertEqual(cli.main(['--mock-bounds', '2,33,508,949', 'daily-rewards', '--from-task', 'character.role', '--dry-run']), 0)
         text = output.getvalue()
-        self.assertIn('starting step 14 character', text)
+        self.assertIn('starting step 16 character', text)
         self.assertNotIn('auction-king dry-run', text)
 
     def test_daily_auction_explicit_position_overrides_command_default(self):

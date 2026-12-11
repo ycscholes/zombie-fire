@@ -1,3 +1,6 @@
+#ifdef ZF_ENABLE_OCR
+#import <Vision/Vision.h>
+#endif
 #import <AppKit/AppKit.h>
 #import <ApplicationServices/ApplicationServices.h>
 #import <CoreGraphics/CoreGraphics.h>
@@ -1846,6 +1849,26 @@ static BOOL ParseInt(const char *text, int *value) {
 }
 
 // 中文 CLI 入口保留生产操作与诊断候选的显式分界，离线 self-test 不进入窗口探测。
+#ifdef ZF_ENABLE_OCR
+static int read_text(const char *path, CGRect region) {
+  @autoreleasepool {
+    NSURL *url = [NSURL fileURLWithPath:[NSString stringWithUTF8String:path]];
+    VNImageRequestHandler *handler = [[VNImageRequestHandler alloc] initWithURL:url options:@{}];
+    VNRecognizeTextRequest *request = [[VNRecognizeTextRequest alloc] init];
+    request.regionOfInterest = region;
+    request.recognitionLevel = VNRequestTextRecognitionLevelAccurate;
+    request.recognitionLanguages = @[@"zh-Hans", @"en-US"];
+    if (![handler performRequests:@[request] error:NULL]) return 5;
+    for (VNRecognizedTextObservation *result in request.results) {
+      VNRecognizedText *candidate = [[result topCandidates:1] firstObject];
+      if (candidate) puts(candidate.string.UTF8String);
+    }
+    return 0;
+  }
+}
+
+#endif
+
 int main(int argc, const char *argv[]) {
   @autoreleasepool {
     NSString *mode = argc > 1 ? [NSString stringWithUTF8String:argv[1]] : @"";
@@ -1862,6 +1885,16 @@ int main(int argc, const char *argv[]) {
       NSDictionary *payload = PSNRoundtripSelfTest();
       WriteJSON(payload); return [payload[@"passed"] boolValue] ? 0 : 1;
     }
+#ifdef ZF_ENABLE_OCR
+    // 商城免费金币检查只读取绑定窗口截图中的卡片区域。
+    if ([mode isEqualToString:@"read-text"] && argc == 9) {
+      int rect[6];
+      for (int i = 0; i < 6; i++) if (!ParseInt(argv[i+3], &rect[i])) return 2;
+      double x = rect[0], y = rect[1], w = rect[2], h = rect[3], width = rect[4], height = rect[5];
+      if (x < 0 || y < 0 || w <= 0 || h <= 0 || x+w > width || y+h > height) return 2;
+      return read_text(argv[2], CGRectMake(x/width, 1-(y+h)/height, w/width, h/height));
+    }
+#endif
     if ([mode isEqualToString:@"inspect"] && argc == 2) { WriteJSON(Inspect()); return 0; }
     int values[11] = {0};
     if ([mode isEqualToString:@"observe-target-input"] && argc == 8) {

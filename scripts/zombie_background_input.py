@@ -92,7 +92,7 @@ def _build_native_helper() -> None:
             [
                 "clang", "-fobjc-arc", "-O2", "-Wall", "-Wextra",
                 str(NATIVE_SOURCE_PATH), "-framework", "AppKit",
-                "-framework", "ApplicationServices", "-o", str(NATIVE_BINARY_PATH),
+                "-framework", "ApplicationServices", "-DZF_ENABLE_OCR", "-framework", "Vision", "-o", str(NATIVE_BINARY_PATH),
             ],
             text=True,
             capture_output=True,

@@ -8,7 +8,7 @@ scaling, shared input pacing, and click-backend code lives in
 desktop App copies these files into its user data directory and each worker
 run loads the current copies. Tab workflows live under `scripts/zombie_tasks/`
 (`patrol`, `battle_pass`, `armed`, `mimic`, `home`,
-`legion`, `journey`, `base`, and twelve-phase `daily`). The entry point keeps
+`legion`, `journey`, `base`, and the `daily` orchestrator). The entry point keeps
 compatibility re-exports.
 
 Use `--mock-bounds ... --dry-run` for planning output only: mock runs do not
@@ -18,6 +18,15 @@ On macOS, live commands address the unique open, non-minimized game window by
 process and window ID. The game may sit on another Space; input does not
 activate it or move the global pointer. A missing window, ambiguous match, or
 unavailable `CGEventSetWindowLocation` system capability stops live input.
+
+## 近期更新（截至 2026-12-10）
+
+- 日常流程在完整巡逻后加入无敌幸运星和竞拍之王，在邮件后执行两局首页精英战斗，最后执行角色一键合成。精英两局合计消耗 10 点体力。
+- 军团流程在商店后加入两轮荣耀战场高级战场挑战，领取征途礼物后挑战一次兽巢围猎，最后返回军团页。任务入口和续跑参数见[脚本说明](scripts/README.md)。
+- 通用领奖弹窗先展开、再关闭。商城特惠礼包的免费金币领取前会识别同一卡片上的「金币」和「免费」。桌面端按命令显示业务等待，并在每日任务列表刷新时保留滚动位置。详见[桌面使用说明](desktop/README.md)。
+- 雾境迷宫攻略收录了 12 月 8 日的三层首领通关、1800 分宝箱领取和返回战斗页的实战记录。详见[闯关技能的雾境迷宫章节](.agents/skills/zombie-fire-stage-clear/SKILL.md#雾境迷宫)。
+
+以上汇总涵盖近期提交和当前工作区中的实现。已安装桌面 App 的功能以其打包版本为准。
 
 ## 桌面 App
 
@@ -31,7 +40,6 @@ npm run setup:signing    # 首次设置本机签名身份
 npm run upgrade:macos    # 构建、签名并安装到 /Applications
 ```
 
-项目代码编写遵循 `AGENTS.md`：使用 `gpt-6-luna`，推理强度 `xhigh`。
-
+项目代码编写与协作约定见 [AGENTS.md](AGENTS.md)。
 
 2026-11-03 点击验收：当前微信导航点击及业务 CLI 往返成功，helper 采样期间前台和鼠标位置保持不变；不代表完整每日流程已通过。拖动/滚动研究暂缓，见 [TODO](TODO.md)。依赖拖动/滚动的步骤仍未验收，不应据此宣称完整后台运行。

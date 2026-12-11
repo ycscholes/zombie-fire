@@ -1,4 +1,4 @@
-"""每日任务十三阶段编排、进度记录与失败恢复。"""
+"""每日任务阶段编排、进度记录与失败恢复。"""
 
 from __future__ import annotations
 
@@ -11,8 +11,9 @@ from .mechanical_shock import command_mechanical_shock
 from .battle_pass import command_battle_pass_daily
 from .armed import command_armed_descent
 from .mimic import command_mimic_card_library
+from .lucky_star import command_lucky_star
 from .auction import command_auction_king
-from .home import command_calendar_claim, command_welfare_claim, command_mail_claim
+from .home import command_calendar_claim, command_home_elite, command_welfare_claim, command_mail_claim
 from .legion import command_legion_daily_rewards
 from .journey import command_journey_daily_rewards, command_character_synthesize
 from .auction import command_auction_king
@@ -129,7 +130,7 @@ def print_daily_summary(results: list[PhaseResult], task_selection=None) -> None
 
 
 def command_daily_rewards(args: argparse.Namespace) -> int:
-    """每日奖励总任务：依次执行十三个阶段，保留旧 from-step 编号并支持 named resume。"""
+    """每日奖励总任务：依次执行各阶段，保留旧 from-step 编号并支持 named resume。"""
     from_task = getattr(args, "from_task", None)
     task_selection = select_task_suffix(DAILY_TASK_IDS, from_task, "daily-rewards")
     if from_task is not None:
@@ -183,10 +184,12 @@ def command_daily_rewards(args: argparse.Namespace) -> int:
     }
     phase_args = argparse.Namespace(**phase_values)
 
-    # 完整流程在巡逻后依次执行竞拍、机械震荡、武装降临、拟态牌库和通行证；旧 from-step 仍从日历开始。
+    # 完整流程包含巡逻后的活动任务；旧 from-step 2 仍从日历开始。
     phases: tuple[tuple[str, Callable[[argparse.Namespace], int]], ...] = (
         ("patrol", command_patrol_full_from_home),
-        # 巡逻结束后先执行竞拍之王，领取任务并购买指定金币商品。
+        # 巡逻结束后先领取无敌幸运星三个页签的点赞和宝箱奖励。
+        ("lucky_star", command_lucky_star),
+        # 随后执行竞拍之王，领取任务并购买指定金币商品。
         ("auction_king", command_auction_king),
         ("mechanical_shock", command_mechanical_shock),
         ("armed_descent", command_armed_descent),
@@ -195,6 +198,8 @@ def command_daily_rewards(args: argparse.Namespace) -> int:
         ("calendar", command_calendar_claim),
         ("welfare", command_welfare_claim),
         ("mail", command_mail_claim),
+        # 邮件之后收尾首页任务，开局并退出精英战斗两次。
+        ("home_elite", command_home_elite),
         ("legion", command_legion_daily_rewards),
         ("journey", command_journey_daily_rewards),
         ("base", command_base_training_hall),

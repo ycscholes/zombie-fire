@@ -8,7 +8,7 @@ from scripts.zombie_tasks.resume import DAILY_TASK_IDS
 
 class AuctionKingTests(unittest.TestCase):
     def test_catalog_order_and_position_choices(self):
-        self.assertEqual(DAILY_TASK_IDS[3], 'auction.king')
+        self.assertEqual(DAILY_TASK_IDS[4], 'auction.king')
         catalog = desktop_worker.build_catalog()
         command = next(c for c in catalog['commands'] if c['id'] == 'auction-king')
         field = next(a for a in command['args'] if a['name'] == 'auction_entry_position')

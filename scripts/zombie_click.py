@@ -15,6 +15,7 @@ if __package__ in (None, ""):
 from scripts import zombie_common as _common
 from scripts.zombie_common import *
 from scripts.zombie_actions import *
+from scripts.zombie_tasks import lucky_star as _lucky_star
 from scripts.zombie_tasks import auction as _auction
 from scripts.zombie_tasks import base as _base
 from scripts.zombie_tasks import battle_pass as _battle_pass
@@ -30,8 +31,9 @@ from scripts.zombie_tasks.resume import DAILY_TASK_IDS, LOCAL_TASK_IDS, task_ent
 from scripts.zombie_tasks import shop as _shop
 
 
-_TASK_MODULES = (_auction, _armed, _base, _battle_pass, _daily, _home, _journey, _legion, _mechanical_shock, _mimic, _patrol, _shop)
+_TASK_MODULES = (_lucky_star, _auction, _armed, _base, _battle_pass, _daily, _home, _journey, _legion, _mechanical_shock, _mimic, _patrol, _shop)
 _TASK_HANDLERS = {
+    "command_lucky_star": _lucky_star.command_lucky_star,
     "command_auction_king": _auction.command_auction_king,
     "command_base_training_hall": _base.command_base_training_hall,
     "command_base_training_hall_deep_abyss": _base.command_base_training_hall_deep_abyss,
@@ -47,6 +49,7 @@ _TASK_HANDLERS = {
     "command_mechanical_shock": _mechanical_shock.command_mechanical_shock,
     "command_mimic_card_library": _mimic.command_mimic_card_library,
     "command_calendar_claim": _home.command_calendar_claim,
+    "command_home_elite": _home.command_home_elite,
     "command_mail_claim": _home.command_mail_claim,
     "command_welfare_claim": _home.command_welfare_claim,
     "command_journey_daily_rewards": _journey.command_journey_daily_rewards,
@@ -59,6 +62,7 @@ _TASK_HANDLERS = {
     "command_legion_sweep_batch": _legion.command_legion_sweep_batch,
     "command_legion_journey_gifts": _legion.command_legion_journey_gifts,
     "command_legion_shop_purchases": _legion.command_legion_shop_purchases,
+    "command_legion_glory_battlefield": _legion.command_legion_glory_battlefield,
     "command_patrol_ads_batch": _patrol.command_patrol_ads_batch,
     "command_patrol_ads_from_home": _patrol.command_patrol_ads_from_home,
     "command_patrol_full_from_home": _patrol.command_patrol_full_from_home,
@@ -81,7 +85,6 @@ _TASK_DEPENDENCIES = (
     "perform_scroll", "perform_click", "perform_dismiss_click", "perform_reward_click", "perform_tab_click", "perform_action", "sleep_between",
     "scale_point", "ensure_game_ready_after_ad", "focus_game_window", "perform_drag", "drag_cgclick_bin",
     "ACTIONS", "Bounds", "set_phase_state", "PhaseProgress", "PhaseResult",
-    "recover_phase",
     "run_ad_reward_cycle", "run_reward_claim_cycle",
 )
 
@@ -92,6 +95,9 @@ def _sync_task_compat(module: object) -> None:
         if hasattr(module, name) and name in globals():
             setattr(module, name, globals()[name])
     if module is _daily:
+        # 恢复入口会回调日常模块，只同步测试替身，避免包装函数调用自身。
+        if type(recover_phase).__module__.startswith("unittest.mock"):
+            module.recover_phase = recover_phase
         for name in _TASK_HANDLERS:
             if name != "command_daily_rewards":
                 setattr(module, name, globals()[name])
@@ -118,6 +124,8 @@ def _sync_task_compat(module: object) -> None:
 
 def _task_call(module: object, name: str, args: argparse.Namespace) -> int:
     previous = {dependency: getattr(module, dependency) for dependency in _TASK_DEPENDENCIES if hasattr(module, dependency)}
+    if module is _daily:
+        previous["recover_phase"] = _daily.recover_phase
     previous.update({dependency: getattr(module, dependency) for dependency in _TASK_HANDLERS if hasattr(module, dependency)})
     scroll_previous = getattr(module, "scroll_to_bottom", None)
     scroll_override = globals().get("scroll_to_bottom")
@@ -174,6 +182,9 @@ def _task_call(module: object, name: str, args: argparse.Namespace) -> int:
 
 
 # 竞拍之王：领取任务奖励并购买指定的天庭御符后返回首页。
+# 无敌幸运星：逐页领取免费点赞和宝箱奖励后退出。
+def command_lucky_star(args): return _task_call(_lucky_star, "command_lucky_star", args)
+
 def command_auction_king(args): return _task_call(_auction, "command_auction_king", args)
 # 基地每日任务：领取食堂奖励，依次执行训练大厅各挑战和玩法商店购买。
 def command_base_training_hall(args): return _task_call(_base, "command_base_training_hall", args)
@@ -204,6 +215,8 @@ def command_mimic_card_library(args): return _task_call(_mimic, "command_mimic_c
 # 日历：领取当前可见的免费礼包后返回首页。
 def command_calendar_claim(args): return _task_call(_home, "command_calendar_claim", args)
 # 邮件：打开右上角菜单，一键领取邮件奖励后关闭邮件和菜单。
+def command_home_elite(args): return _task_call(_home, "command_home_elite", args)
+
 def command_mail_claim(args): return _task_call(_home, "command_mail_claim", args)
 # 福利：拖动右侧菜单进入福利页，关闭自动免费奖励弹窗后返回。
 def command_welfare_claim(args): return _task_call(_home, "command_welfare_claim", args)
@@ -224,6 +237,11 @@ def command_legion_reward_claims(args): return _task_call(_legion, "command_legi
 # 军团批量扫荡：从已打开的挑战页重复扫荡、确认并关闭奖励弹窗。
 def command_legion_sweep_batch(args): return _task_call(_legion, "command_legion_sweep_batch", args)
 # 军团征途：领取首个赠礼并尝试三次搜索扫荡，经地图基地返回军团页。
+def command_legion_glory_battlefield(args):
+    """CLI 荣耀战场入口：从军团页进入玩法大厅，完成两轮后回军团。"""
+    return _task_call(_legion, "command_legion_glory_battlefield", args)
+
+
 def command_legion_journey_gifts(args): return _task_call(_legion, "command_legion_journey_gifts", args)
 # 军团商店：滚动到底部，依次购买枪械图纸、基建粉末和强化剂后关闭商店。
 def command_legion_shop_purchases(args): return _task_call(_legion, "command_legion_shop_purchases", args)
@@ -291,12 +309,7 @@ def prepare_input_target(*args, **kwargs): return _common_call("prepare_input_ta
 def normalize_input_backend(*args, **kwargs): return _common_call("normalize_input_backend", *args, **kwargs)
 def perform_scroll(*args, **kwargs): return _common_call("perform_scroll", *args, **kwargs)
 def end_input_session(*args, **kwargs): return _common_call("end_input_session", *args, **kwargs)
-_ENTRY_PERFORM_CLICK = perform_click
-def perform_dismiss_click(*args, **kwargs):
-    if globals().get("perform_click") is not _ENTRY_PERFORM_CLICK:
-        x, y, backend, bounds = args[:4]
-        return perform_click(x, y, backend, bounds, False)
-    return _common_call("perform_dismiss_click", *args, **kwargs)
+def perform_dismiss_click(*args, **kwargs): return _common_call("perform_dismiss_click", *args, **kwargs)
 def perform_drag(*args, **kwargs): return _common_call("perform_drag", *args, **kwargs)
 def ensure_game_ready_after_ad(*args, **kwargs): return _common_call("ensure_game_ready_after_ad", *args, **kwargs)
 def click_system_events(*args, **kwargs): return _common_call("click_system_events", *args, **kwargs)
@@ -309,10 +322,10 @@ def scroll_to_bottom(*args, **kwargs):
     return _base.scroll_to_bottom(*args, **kwargs)
 
 
-def dismiss_reward_once(*args, **kwargs):
-    """巡逻奖励：只点击一次关闭弹窗，避免重复点击落到后方游戏页面。"""
+def dismiss_patrol_reward(*args, **kwargs):
+    """巡逻奖励：按通用时序展开全部奖励，再关闭弹窗。"""
     _sync_task_compat(_patrol)
-    return _patrol.dismiss_reward_once(*args, **kwargs)
+    return _patrol.dismiss_patrol_reward(*args, **kwargs)
 
 
 def recover_phase(*args, **kwargs):
@@ -618,6 +631,13 @@ def build_parser() -> argparse.ArgumentParser:
     pass_parser.set_defaults(func=command_battle_pass_daily)
 
     # 竞拍之王独立入口：先领奖，再购买首行金币商品。
+    # 无敌幸运星：从首页滚动进入，按钻石、试剂、金币顺序领取免费奖励。
+    lucky_parser = sub.add_parser("lucky-star", help="领取无敌幸运星三页点赞和宝箱奖励")
+    lucky_parser.add_argument("--lucky-star-entry-position", type=int, choices=range(1, 9), default=ACTIONS["lucky_star_entry"].position, help="无敌幸运星首页左侧位置（1 到 8）")
+    lucky_parser.add_argument("--backend", choices=CLICK_BACKENDS, default="background")
+    lucky_parser.add_argument("--dry-run", action="store_true")
+    lucky_parser.set_defaults(func=command_lucky_star)
+
     auction_parser = sub.add_parser("auction-king", help="领取竞拍任务奖励并购买天庭御符")
     auction_parser.add_argument("--auction-entry-position", type=int, choices=range(1, 9), default=ACTIONS["auction_entry"].position, help="首页左侧入口位置（1 到 8，按八个入口排列）")
     auction_parser.add_argument("--backend", choices=CLICK_BACKENDS, default="background")
@@ -658,6 +678,12 @@ def build_parser() -> argparse.ArgumentParser:
     patrol_quick_parser.add_argument("--backend", choices=CLICK_BACKENDS, default="background")
     patrol_quick_parser.add_argument("--dry-run", action="store_true", help="print planned points without clicking or sleeping")
     patrol_quick_parser.set_defaults(func=command_patrol_quick_batch)
+
+    # 首页精英战斗可单独运行，从战斗首页开始并返回同一页。
+    elite_parser = sub.add_parser("home-elite", help="选择精英，开局并退出两次，返回战斗首页")
+    elite_parser.add_argument("--backend", choices=CLICK_BACKENDS, default="auto")
+    elite_parser.add_argument("--dry-run", action="store_true", help="print planned points without clicking or sleeping")
+    elite_parser.set_defaults(func=command_home_elite)
 
     mail_parser = sub.add_parser(
         "mail-claim",
@@ -820,6 +846,7 @@ def build_parser() -> argparse.ArgumentParser:
         help="legacy resume numbering: 1=patrol, 2=calendar, 3=welfare, 4=mail, 5=legion, 6=journey, 7=base training hall, 8=shop training hall",
     )
     # 综合日常复用三个单命令的首页入口位置，不改变各阶段的安全 gate。
+    daily_parser.add_argument("--lucky-star-entry-position", type=int, choices=range(1, 9), default=ACTIONS["lucky_star_entry"].position, help="无敌幸运星首页左侧位置")
     daily_parser.add_argument("--auction-entry-position", type=int, choices=range(1, 9), default=ACTIONS["auction_entry"].position, help="竞拍之王首页左侧位置")
     daily_parser.add_argument("--armed-entry-position", type=int, choices=range(1, 9), default=ACTIONS["armed_descent_entry"].position, help="武装降临首页左侧位置")
     daily_parser.add_argument("--mechanical-shock-entry-position", type=int, choices=range(1, 9), default=ACTIONS["mechanical_shock_entry"].position, help="机械震荡首页左侧位置")
@@ -852,7 +879,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     legion_daily_parser = sub.add_parser(
         "legion-daily-rewards",
-        help="run daily cut, foreign rewards, Legion shop purchases, and Journey gifts",
+        help="run daily cut, foreign rewards, Legion shop purchases, Glory Battlefield, and Journey gifts",
     )
     legion_daily_parser.add_argument("--sweep-times", type=int, default=2)
     legion_daily_parser.add_argument("--confirm-wait", type=non_negative_float, default=0.3)
@@ -891,6 +918,18 @@ def build_parser() -> argparse.ArgumentParser:
     legion_sweep_parser.add_argument("--backend", choices=CLICK_BACKENDS, default="background")
     legion_sweep_parser.add_argument("--dry-run", action="store_true", help="print planned points without clicking or sleeping")
     legion_sweep_parser.set_defaults(func=command_legion_sweep_batch)
+
+    # 荣耀战场独立命令从军团页启动，固定执行两轮，不购买或补充次数。
+    glory_parser = sub.add_parser("legion-glory-battlefield", help="军团玩法大厅：高级战场积分 x2.4 首领挑战退出两次并返回军团")
+    glory_parser.add_argument("--backend", choices=CLICK_BACKENDS, default="auto")
+    glory_parser.add_argument("--dry-run", action="store_true")
+    glory_parser.set_defaults(func=command_legion_glory_battlefield)
+
+    # 从军团页独立执行兽巢围猎，挑战一次后复用战斗退出并返回。
+    beast_hunt_parser = sub.add_parser("legion-beast-hunt", help="兽巢围猎：挑战一次，退出战斗后返回军团")
+    beast_hunt_parser.add_argument("--backend", choices=CLICK_BACKENDS, default="auto")
+    beast_hunt_parser.add_argument("--dry-run", action="store_true")
+    beast_hunt_parser.set_defaults(func=_legion.command_legion_beast_hunt)
 
     legion_gifts_parser = sub.add_parser("legion-journey-gifts", help="claim expedition gifts and perform three 40-energy search sweeps")
     _add_from_task_argument(legion_gifts_parser, "legion-journey-gifts")

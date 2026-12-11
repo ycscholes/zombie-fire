@@ -25,10 +25,11 @@
       "right_menu": 0.3,
       "welfare_entry": 0.3,
       "welfare_menu_drag": 0.3,
-      "welfare_reward_popup_dismiss": 0.3
+      "welfare_reward_popup_dismiss": 0.3,
+      "mail_claim_all": 0.5
     },
     "journey": {
-      "journey_tab": 2.5
+      "journey_tab": 3.5
     },
     "patrol": {
       "patrol_ad_between": 0.5,
@@ -46,7 +47,12 @@
       "legion_reward_left": 0.3,
       "legion_sweep": 0.3,
       "legion_sweep_between": 0.3,
-      "legion_sweep_confirm": 0.3
+      "legion_sweep_confirm": 0.3,
+      "legion_play_hall": 0.5,
+      "legion_glory_entry": 0.5,
+      "legion_glory_advanced": 0.5,
+      "legion_glory_boss_24": 0.5,
+      "legion_glory_start": 3.0
     },
     "legion_journey_gifts": {
       "legion_journey_base_entry": 1.0,

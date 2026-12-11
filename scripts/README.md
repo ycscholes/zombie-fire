@@ -22,7 +22,7 @@ the inserted phases. Use the repository unittest command from the root for
 verification.
 
 首页左侧入口可用 `--armed-entry-position`、`--mechanical-shock-entry-position`、
-`--mimic-entry-position` 选择第 1 至 8 位，单命令和 `daily-rewards` 均支持。第 5 至 8 位会先滚到底，位置按首页共有 8 个入口（含顶部横幅）计算。
+`--mimic-entry-position` 选择第 1 至 8 位，单命令和 `daily-rewards` 均支持。第 5 位直接点击，第 6 至 8 位会先滚到底，位置按首页共有 8 个入口（含顶部横幅）计算。
 对应的 508×949 窗口内 y 坐标为 169、230、292、354；第 2、4 位为推算值，
 实机使用前应确认。App 命令页面保存各自上次选择，并用于对应日常阶段；
 直接使用 CLI 未指定时读取坐标配置中的位置。
@@ -83,7 +83,7 @@ Composite commands accept these local task IDs:
 | Command | IDs | Entry page for the selected ID |
 | --- | --- | --- |
 | `patrol-full-from-home` | `claim`, `quick_patrol`, `ad_patrol` | Home for `claim`; patrol panel for the other two |
-| `legion-daily-rewards` | `daily_cut`, `foreign_rewards`, `shop`, `journey_gifts` | Home for the first two; Legion page for the last two |
+| `legion-daily-rewards` | `daily_cut`, `foreign_rewards`, `shop`, `glory_battlefield`, `journey_gifts`, `beast_hunt` | Home for the first two, Legion page for the rest |
 | `journey-daily-rewards` | `resources`, `purifier` | Home |
 | `base-training-hall` | `cafeteria`, `global_rescue`, `global_expedition`, `deep_abyss`, `terminal_crisis`, `battlefield_contest`, `element_trial`, `play_shop` | Base page for `cafeteria`; training-hall list for the rest. Battlefield Contest and Element Trial auto-scroll to the bottom; `--skip-scroll` requires the list at bottom |
 | `shop-training-hall` | `resource_gold`, `special_pack_gold` | Home for `resource_gold`; special-pack shop page for `special_pack_gold` |
@@ -160,13 +160,16 @@ conversion with `dry-run`.
 ### 任务组合规则
 
 模块总任务优先调用已有子任务，不复制子任务的点击、领奖和等待循环。
-军团每日任务按“每日一刀 → 异域挑战领奖 → 商店 → 征途赠礼”组合；
+军团每日任务按“每日一刀 → 异域挑战领奖 → 商店 → 荣耀战场 → 征途礼物 → 兽巢围猎”组合。
 异域挑战领奖复用 `command_legion_sweep_batch`，首页广告巡逻复用
 `command_patrol_ads_batch`。组合调用传入已校准窗口，清空子任务的续跑参数，
 保留共享阶段进度，子任务失败向上抛出。
 
-完整巡逻保留独立的普通和广告循环，因为其奖励关闭等待和广告返回游戏检查
-与独立批次不同；不得为复用而省略这些检查或改变等待时间。
+通用领奖从点击领取后等待 0.5 秒，再点标题下方展开全部奖励，等待 0.5 秒后点击关闭，关闭后等待 0.2 秒。带有回窗检查的广告流程会先确认游戏窗口已返回。深渊等战斗的开场提示仍使用单次关闭。
+
+### 首页精英战斗
+
+`home-elite` 从战斗首页选择精英，再连续开局、退出两次。每轮复用深渊挑战的退出流程，第二轮结束后回到战斗首页。开始前确认每局消耗 5 点体力且余额至少为 10 点。每日流程在邮件后、军团前执行，可从战斗首页用 `daily-rewards --from-task home.elite` 续跑。
 
 ### 霍尔的藏书馆
 
@@ -176,4 +179,18 @@ conversion with `dry-run`.
 
 `character-synthesize`：底部角色页签 → 一键合成 → 合成 → 使用通用取消操作关闭当前弹窗。它是每日计划最后一个任务；合成可能消耗符合条件的背包物品，支持 `--dry-run` 预览步骤。
 
-`auction-king` 在巡逻之后执行：一键领取竞拍任务奖励，然后打开商城首行天庭御符的购买框，复用最大数量、金币确认及弹窗关闭流程，最后返回首页。`--auction-entry-position` 可配置左侧位置；1–8 可选，第 5–8 位按首页共有 8 个入口时的底部位置定位。执行前须确认商品、金币价格和可购买状态。
+`lucky-star` 紧接完整巡逻执行。滚动首页左栏进入无敌幸运星，依次领取钻石、试剂和金币页的点赞及宝箱奖励，再关闭活动。使用 `--lucky-star-entry-position` 设置首页左侧位置（1–8），可用 `lucky-star --dry-run` 预演，或用 `daily-rewards --from-task lucky.star` 从该任务续跑。
+
+`auction-king` 在无敌幸运星之后执行：一键领取竞拍任务奖励，然后打开商城首行天庭御符的购买框，复用最大数量、金币确认及弹窗关闭流程，最后返回首页。`--auction-entry-position` 可配置左侧位置；1–8 可选，第 5 位直接点击，第 6–8 位按首页共有 8 个入口时的底部位置定位。执行前须确认商品、金币价格和可购买状态。
+
+
+### 军团玩法大厅 / 荣耀战场
+
+`legion-glory-battlefield` 从军团页进入玩法大厅 → 荣耀战场 → 高级战场，选择积分 x2.4 的元素破解者首领并开始挑战，直接调用深渊挑战共用退出流程，共执行两轮，然后依次退回玩法大厅和军团。
+运行前确认高级战场开放、首领倍率与剩余两次挑战；不补充次数。可用 `--dry-run` 预演。
+`daily-rewards --from-task legion.glory_battlefield`、`legion-daily-rewards --from-task glory_battlefield` 从军团页续跑；该任务放在军团商店后、征途礼物前。
+2026-11-13 已实机校准导航；两轮退出均由用户手动完成，自动退出复用流程仍待下次有次数时实机验收。
+
+### 军团兽巢围猎
+
+`legion-beast-hunt` 从军团页进入兽巢围猎，挑战一次，复用深渊的退出流程，再返回军团。运行前确认剩余挑战次数。它在征途礼物后执行，是军团组合任务末项。可用 `daily-rewards --from-task legion.beast_hunt` 或 `legion-daily-rewards --from-task beast_hunt` 从军团页续跑。

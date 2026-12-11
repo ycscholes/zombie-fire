@@ -73,12 +73,12 @@ For a `508x949` target, Computer Use target `(358,513)` is represented as
 add a title-bar offset or screen origin. Use `dry-run click <action>` to
 inspect the mapped point before a live click.
 
-Every helper click waits a random `0.8` to `1.0` seconds before the next helper
-operation, except the Deep Abyss challenge reward dismissal before `abyss_pause`,
-which waits `0.5` seconds. Do not bypass this pacing when adding new scripted
-click flows.
-Reward-popup dismiss clicks do not add a fixed post-dismiss wait; any needed
-transition delay must come from the surrounding business wait.
+Ordinary helper clicks wait a random `0.8` to `1.0` seconds. For a reward
+claim, wait `0.5` seconds after the claim completes, tap below the reward title to reveal all
+items, then wait `0.5` seconds and tap the calibrated dismissal point. The helper
+waits `0.2` seconds after the second tap before continuing. Ad reward flows
+also verify that the game window has returned before dismissing the reward.
+The Deep Abyss opening prompt uses its own single-click dismissal before pause.
 
 The helper sends a window-local press/hold/release sequence through the native
 `zombie_background_input` helper. Historical `--backend` values map to this
@@ -87,6 +87,10 @@ is available. The runtime verifies `zombie-background-input/v1` capabilities
 for each operation. This path depends on macOS private SPI
 `CGEventSetWindowLocation`; if the symbol or required capability is missing,
 input stops, and a macOS update may require revalidation.
+
+## 开发规则
+
+- 新增或修改本技能的代码、测试和任务流程时，使用 `ponytail` 技能。采用满足完整需求的最小改动，优先复用现有任务流程与检查。
 
 ## Operating Mode
 
@@ -197,7 +201,7 @@ input stops, and a macOS update may require revalidation.
 - Never confirm RMB, recharge, 月卡, 首充, paid 通行证, diamonds, paid礼包,
   补签, or unclear costs.
 - Red dots are hints, not proof that the next action is safe.
-- Never enter legion `任务大厅`, `军团捐献`, `玩法大厅`, or `军团大厅`.
+- Never enter legion `任务大厅`, `军团捐献`, or `军团大厅`. `玩法大厅` is allowed only for the user-authorized 荣耀战场 route below.
 - Welfare: never do补签.
 - Before any action that could spend currency, open an ad other than the
   explicitly authorized 武装降临 or 拟态牌库 free draws, or claim a commercial offer,
@@ -414,8 +418,9 @@ For a business-task boundary, use `--from-task ID`. The daily command accepts:
 | `armed.descent` | Home; confirm the animation checkbox, free-draw state, and claimable task count with Computer Use, then pass all three `--armed-*` gates |
 | `mimic.card_library` | Home; confirm the animation checkbox, free-draw state, claimable task count, and red-dot one-click state with Computer Use, then pass all four `--mimic-*` gates |
 | `calendar`, `welfare`, `mail` | Home |
+| `home.elite` | 战斗首页，开始游戏显示每局消耗 5 点体力，至少剩余 10 点 |
 | `legion.daily_cut`, `legion.foreign_rewards` | Home; these tasks open the Legion page |
-| `legion.shop_purchases`, `legion.journey_gifts` | Legion page |
+| `legion.shop_purchases`, `legion.journey_gifts`, `legion.beast_hunt` | Legion page |
 | `journey.resources`, `journey.purifier` | Home |
 | `base.cafeteria` | Base page |
 | `base.global_rescue`, `base.global_expedition`, `base.deep_abyss`, `base.terminal_crisis`, `base.play_shop` | Training-hall list; `base.play_shop` opens the shop as part of its task |
@@ -468,7 +473,7 @@ The independently runnable composite commands also accept local IDs:
 | Command | IDs and required entry pages |
 | --- | --- |
 | `patrol-full-from-home` | `claim`=home; `quick_patrol`, `ad_patrol`=patrol panel |
-| `legion-daily-rewards` | `daily_cut`, `foreign_rewards`=home; `shop`, `journey_gifts`=Legion page |
+| `legion-daily-rewards` | `daily_cut`, `foreign_rewards`=home; `shop`, `journey_gifts`, `beast_hunt`=Legion page |
 | `journey-daily-rewards` | `resources`, `purifier`=home |
 | `base-training-hall` | `cafeteria`=Base page; `global_rescue`, `global_expedition`, `deep_abyss`, `terminal_crisis`, `play_shop`=training-hall list; `battlefield_contest`, `element_trial`=training-hall list (auto-scrolls to bottom unless `--skip-scroll`, which requires the list at bottom) |
 | `shop-training-hall` | `resource_gold`=home; `special_pack_gold`=special-pack shop page |
@@ -495,6 +500,14 @@ stop the command without speculative clicks.
 Use `--dry-run` with `--mock-bounds 2,33,508,949` to inspect all thirteen flows
 without focusing a game window, clicking, or sleeping. It retains the existing
 defaults: three normal patrols, five patrol-ad attempts, and two legion sweeps.
+
+## 首页精英战斗
+
+邮件之后执行首页组最后一项「精英战斗」，然后每日组合继续军团任务。
+从战斗首页点击「精英」，点击「开始游戏」，复用深渊挑战的 `exit_challenge`
+关闭开场提示、暂停、退出并从失败结算返回。再开局并退出一次，最后停在战斗首页。
+独立命令为 `home-elite`，每日续跑 ID 为 `home.elite`。两局共消耗 10 点体力。
+运行前确认当前开始按钮只消耗 5 点体力且余额足够。体力不足或出现补充体力提示时停止。
 
 ## Free Red-Dot Surfaces
 
@@ -531,11 +544,10 @@ defaults: three normal patrols, five patrol-ad attempts, and two legion sweeps.
 
 ## Legion
 
-**Ordering invariant for future changes:** `legion-journey-gifts` must remain
-the final task inside the legion module. It returns from the Journey map to
-the legion tab as its final action, so later legion work would change the
-module's final page. Keep it after every other legion action, including shop
-work, and update this sequence if the route changes.
+军团组合任务以兽巢围猎收尾。征途礼物先返回军团页，再进入兽巢围猎。
+独立命令为 `legion-beast-hunt`，从军团页启动。确认今日有剩余挑战次数后，
+点击挑战一次，复用深渊挑战的 `exit_challenge`，再点左下角返回军团页。
+每日续跑 ID 为 `legion.beast_hunt`，军团组合续跑 ID 为 `beast_hunt`。
 
 For the complete verified free-reward route, first use Computer Use to confirm
 the daily-cut button is direct-free and the foreign challenge has two free
@@ -696,8 +708,11 @@ gold/wood collection first and then this subtask. Stop instead of running it if
 - Click `资源` `免费` only if it is direct free. Skip video/ad icons. If an ad
   opens accidentally, close it immediately and do not wait.
 - In `特惠礼包`, use `shop_special_pack_tab` only for inspection, then claim
-  direct no-ad `金币 免费` with `shop_gold_free` if visible. Skip video `体力 免费`, diamonds, RMB,
-  discounts, numeric prices, and unclear items.
+  direct no-ad `金币 免费` with `shop_gold_free` if visible. Before clicking,
+  the helper reads the name and price on the same card. If screen capture or
+  recognition cannot confirm both labels, it skips the claim because a paid
+  item can move into that slot after redemption. Skip video `体力 免费`,
+  diamonds, RMB, discounts, numeric prices, and unclear items.
 - `shop_tab` is calibrated to the center of the bottom-left 商城 icon. If it
   leaves the user on the home page, do one Computer Use navigation click for
   that session, then update the helper rather than retrying the bad point.
@@ -725,6 +740,18 @@ and total token usage from `functions.get_goal` / `update_goal` when available.
 
 ## 竞拍之王
 
-巡逻之后执行 `auction-king`：进入竞拍之王、任务一键领取并关闭奖励与任务窗口，再进入商城打开首行“天庭御符”的购买框，复用玩法商店的最大数量、金币确认、关闭奖励和购买框流程，最后关闭商城并返回首页。此任务不操作跳过动画。2026-11-03 页面显示首行价格为 100000 活动金币、每日限购 1 次；运行前必须确认当前首行商品、价格和可购买状态仍符合用户要求。若商品或价格不符，跳过此任务。`--auction-entry-position` 与桌面配置共用，首页位置参数可选 1–8；第 5–8 位先将列表滚到底，坐标按首页共 8 个入口（含顶部横幅）计算，活动数量变化时须重新确认排列。其他首页左侧入口参数使用同一规则。
+巡逻后先执行 `lucky-star`。从首页将左栏滚到底，进入无敌幸运星，依次处理钻石、试剂和金币页的点赞与宝箱，再关闭活动。金币页显示「无人购买」时没有点赞按钮。实机检查时确认三个页签和首页入口的红点均消失。可用 `daily-rewards --from-task lucky.star` 从此处续跑。
+
+无敌幸运星之后执行 `auction-king`：进入竞拍之王、任务一键领取并关闭奖励与任务窗口，再进入商城打开首行“天庭御符”的购买框，复用玩法商店的最大数量、金币确认、关闭奖励和购买框流程，最后关闭商城并返回首页。此任务不操作跳过动画。2026-11-03 页面显示首行价格为 100000 活动金币、每日限购 1 次；运行前必须确认当前首行商品、价格和可购买状态仍符合用户要求。若商品或价格不符，跳过此任务。`--auction-entry-position` 与桌面配置共用，首页位置参数可选 1–8；第 5 位直接点击，第 6–8 位先将列表滚到底，坐标按首页共 8 个入口（含顶部横幅）计算，活动数量变化时须重新确认排列。其他首页左侧入口参数使用同一规则。
 
 2026-11-03 实机滚动校准：左侧列表从顶部向上拖动 `(77,435) → (77,220)` 可到当前列表底部；当时总共 8 个入口（含固定顶部横幅），底部第 5–8 位分别约在 y=246、306、366、425。列表总数变化会改变底部位置，自动定位以总共 8 个入口为前提；第 9 位不提供。
+
+
+### 军团玩法大厅：荣耀战场
+
+App 层级为军团 → 玩法大厅 → 荣耀战场；独立命令为 `legion-glory-battlefield`，从军团页启动。
+军团组合任务在商店之后、征途礼物之前执行本任务，征途礼物之后执行兽巢围猎。
+进入玩法大厅，点击荣耀战场卡片的进入，再进入高级战场，选择左下角积分 x2.4 的元素破解者首领，点击弹窗开始挑战。
+直接复用深渊挑战的 `exit_challenge`（关闭提示、暂停、退出、失败返回），共两轮；每轮失败返回荣耀首页，下一轮重新进入高级战场。
+最后点击两次左下角返回，依次回玩法大厅、军团页。每日续跑 ID 为 `legion.glory_battlefield`；军团组合续跑 ID 为 `glory_battlefield`。
+运行前确认活动当前是高级战场、左下 Boss 仍为 x2.4 且至少剩余两次；不补充次数、不购买。2026-11-13 已实机校准导航和开始挑战坐标及末尾返回路径；两次战斗退出由用户手动完成，共用退出流程尚未在本玩法自动实机验收。
