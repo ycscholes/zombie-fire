@@ -37,7 +37,6 @@ def command_lucky_star(args: argparse.Namespace) -> int:
                         dismiss_point=points["lucky_star_dismiss"],
                         bounds=bounds,
                         backend_name=args.backend,
-                        claim_wait=0.5,
                     )
             perform_action("lucky_star_close", *points["lucky_star_close"], args.backend, bounds)
         except ClickDeliveryError as exc:

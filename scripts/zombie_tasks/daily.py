@@ -13,7 +13,7 @@ from .armed import command_armed_descent
 from .mimic import command_mimic_card_library
 from .lucky_star import command_lucky_star
 from .auction import command_auction_king
-from .home import command_calendar_claim, command_welfare_claim, command_mail_claim
+from .home import command_calendar_claim, command_home_elite, command_welfare_claim, command_mail_claim
 from .legion import command_legion_daily_rewards
 from .journey import command_journey_daily_rewards
 from .base import command_base_training_hall
@@ -204,6 +204,8 @@ def command_daily_rewards(args: argparse.Namespace) -> int:
         ("calendar", command_calendar_claim),
         ("welfare", command_welfare_claim),
         ("mail", command_mail_claim),
+        # 邮件之后收尾首页任务，开局并退出精英战斗两次。
+        ("home_elite", command_home_elite),
         ("legion", command_legion_daily_rewards),
         ("journey", command_journey_daily_rewards),
         ("base", command_base_training_hall),

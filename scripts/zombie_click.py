@@ -49,6 +49,7 @@ _TASK_HANDLERS = {
     "command_mechanical_shock": _mechanical_shock.command_mechanical_shock,
     "command_mimic_card_library": _mimic.command_mimic_card_library,
     "command_calendar_claim": _home.command_calendar_claim,
+    "command_home_elite": _home.command_home_elite,
     "command_mail_claim": _home.command_mail_claim,
     "command_welfare_claim": _home.command_welfare_claim,
     "command_journey_daily_rewards": _journey.command_journey_daily_rewards,
@@ -82,7 +83,6 @@ _TASK_DEPENDENCIES = (
         "prepare_command_bounds", "perform_click", "perform_dismiss_click", "perform_reward_click", "perform_tab_click", "perform_action", "sleep_between",
     "scale_point", "ensure_game_ready_after_ad", "focus_game_window", "perform_drag", "drag_cgclick_bin",
     "ACTIONS", "Bounds", "set_phase_state", "PhaseProgress", "PhaseResult",
-    "recover_phase",
     "run_ad_reward_cycle", "run_reward_claim_cycle",
 )
 
@@ -93,6 +93,9 @@ def _sync_task_compat(module: object) -> None:
         if hasattr(module, name) and name in globals():
             setattr(module, name, globals()[name])
     if module is _daily:
+        # 恢复入口会回调日常模块，只同步测试替身，避免包装函数调用自身。
+        if type(recover_phase).__module__.startswith("unittest.mock"):
+            module.recover_phase = recover_phase
         for name in _TASK_HANDLERS:
             if name != "command_daily_rewards":
                 setattr(module, name, globals()[name])
@@ -117,6 +120,8 @@ def _sync_task_compat(module: object) -> None:
 
 def _task_call(module: object, name: str, args: argparse.Namespace) -> int:
     previous = {dependency: getattr(module, dependency) for dependency in _TASK_DEPENDENCIES if hasattr(module, dependency)}
+    if module is _daily:
+        previous["recover_phase"] = _daily.recover_phase
     previous.update({dependency: getattr(module, dependency) for dependency in _TASK_HANDLERS if hasattr(module, dependency)})
     scroll_previous = getattr(module, "scroll_to_bottom", None)
     scroll_override = globals().get("scroll_to_bottom")
@@ -204,6 +209,8 @@ def command_mimic_card_library(args): return _task_call(_mimic, "command_mimic_c
 # 日历：领取当前可见的免费礼包后返回首页。
 def command_calendar_claim(args): return _task_call(_home, "command_calendar_claim", args)
 # 邮件：打开右上角菜单，一键领取邮件奖励后关闭邮件和菜单。
+def command_home_elite(args): return _task_call(_home, "command_home_elite", args)
+
 def command_mail_claim(args): return _task_call(_home, "command_mail_claim", args)
 # 福利：拖动右侧菜单进入福利页，关闭自动免费奖励弹窗后返回。
 def command_welfare_claim(args): return _task_call(_home, "command_welfare_claim", args)
@@ -283,12 +290,7 @@ def perform_action(*args, **kwargs): return _common_call("perform_action", *args
 def start_input_session(*args, **kwargs): return _common_call("start_input_session", *args, **kwargs)
 def bind_input_session(*args, **kwargs): return _common_call("bind_input_session", *args, **kwargs)
 def end_input_session(*args, **kwargs): return _common_call("end_input_session", *args, **kwargs)
-_ENTRY_PERFORM_CLICK = perform_click
-def perform_dismiss_click(*args, **kwargs):
-    if globals().get("perform_click") is not _ENTRY_PERFORM_CLICK:
-        x, y, backend, bounds = args[:4]
-        return perform_click(x, y, backend, bounds, False)
-    return _common_call("perform_dismiss_click", *args, **kwargs)
+def perform_dismiss_click(*args, **kwargs): return _common_call("perform_dismiss_click", *args, **kwargs)
 def perform_drag(*args, **kwargs): return _common_call("perform_drag", *args, **kwargs)
 def ensure_game_ready_after_ad(*args, **kwargs): return _common_call("ensure_game_ready_after_ad", *args, **kwargs)
 def click_system_events(*args, **kwargs): return _common_call("click_system_events", *args, **kwargs)
@@ -301,10 +303,10 @@ def scroll_to_bottom(*args, **kwargs):
     return _base.scroll_to_bottom(*args, **kwargs)
 
 
-def dismiss_reward_once(*args, **kwargs):
-    """巡逻奖励：只点击一次关闭弹窗，避免重复点击落到后方游戏页面。"""
+def dismiss_patrol_reward(*args, **kwargs):
+    """巡逻奖励：按通用时序展开全部奖励，再关闭弹窗。"""
     _sync_task_compat(_patrol)
-    return _patrol.dismiss_reward_once(*args, **kwargs)
+    return _patrol.dismiss_patrol_reward(*args, **kwargs)
 
 
 def recover_phase(*args, **kwargs):
@@ -660,6 +662,12 @@ def build_parser() -> argparse.ArgumentParser:
     patrol_quick_parser.add_argument("--dry-run", action="store_true", help="print planned points without clicking or sleeping")
     patrol_quick_parser.set_defaults(func=command_patrol_quick_batch)
 
+    # 首页精英战斗可单独运行，从战斗首页开始并返回同一页。
+    elite_parser = sub.add_parser("home-elite", help="选择精英，开局并退出两次，返回战斗首页")
+    elite_parser.add_argument("--backend", choices=CLICK_BACKENDS, default="auto")
+    elite_parser.add_argument("--dry-run", action="store_true", help="print planned points without clicking or sleeping")
+    elite_parser.set_defaults(func=command_home_elite)
+
     mail_parser = sub.add_parser(
         "mail-claim",
         help="open top-right menu, enter mail/notice, click one-click claim, dismiss reward, and close without screenshots",
@@ -899,6 +907,12 @@ def build_parser() -> argparse.ArgumentParser:
     glory_parser.add_argument("--backend", choices=CLICK_BACKENDS, default="auto")
     glory_parser.add_argument("--dry-run", action="store_true")
     glory_parser.set_defaults(func=command_legion_glory_battlefield)
+
+    # 从军团页独立执行兽巢围猎，挑战一次后复用战斗退出并返回。
+    beast_hunt_parser = sub.add_parser("legion-beast-hunt", help="兽巢围猎：挑战一次，退出战斗后返回军团")
+    beast_hunt_parser.add_argument("--backend", choices=CLICK_BACKENDS, default="auto")
+    beast_hunt_parser.add_argument("--dry-run", action="store_true")
+    beast_hunt_parser.set_defaults(func=_legion.command_legion_beast_hunt)
 
     legion_gifts_parser = sub.add_parser("legion-journey-gifts", help="claim expedition gifts and perform three 40-energy search sweeps")
     _add_from_task_argument(legion_gifts_parser, "legion-journey-gifts")

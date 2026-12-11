@@ -112,6 +112,7 @@ const TASK_CHOICE_NAMES = {
   shop_purchases: "军团商店采购",
   glory_battlefield: "荣耀战场",
   journey_gifts: "军团征途礼物",
+  beast_hunt: "兽巢围猎",
   "pass.daily": "通行证与作战计划签到",
   "mechanical.shock": "机械震荡",
   "mimic.card_library": "拟态牌库",

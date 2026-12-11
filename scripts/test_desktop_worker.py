@@ -28,7 +28,9 @@ class DesktopWorkerTests(unittest.TestCase):
     def test_catalog_exposes_the_daily_task_ids_and_typed_command_arguments(self) -> None:
         catalog = desktop_worker.build_catalog()
 
-        self.assertEqual(len(catalog["daily_tasks"]), 31)
+        self.assertEqual(len(catalog["daily_tasks"]), 33)
+        legion_tasks = [task["id"] for task in catalog["daily_tasks"] if task["id"].startswith("legion.")]
+        self.assertEqual(legion_tasks[-2:], ["legion.journey_gifts", "legion.beast_hunt"])
         self.assertEqual(catalog["daily_tasks"][0]["id"], "patrol.claim")
         self.assertEqual(catalog["daily_tasks"][3]["id"], "lucky.star")
         self.assertEqual(catalog["daily_tasks"][4]["id"], "auction.king")

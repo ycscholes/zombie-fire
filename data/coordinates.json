@@ -6,6 +6,31 @@
     "height": 949
   },
   "actions": {
+    "legion_beast_hunt_entry": {
+      "x": 122,
+      "y": 352,
+      "description": "军团页兽巢围猎入口"
+    },
+    "legion_beast_hunt_challenge": {
+      "x": 340,
+      "y": 916,
+      "description": "兽巢围猎挑战按钮"
+    },
+    "legion_beast_hunt_back": {
+      "x": 95,
+      "y": 913,
+      "description": "退出兽巢围猎并返回军团"
+    },
+    "elite_select": {
+      "x": 313,
+      "y": 207,
+      "description": "首页精英难度按钮"
+    },
+    "elite_start": {
+      "x": 254,
+      "y": 725,
+      "description": "精英模式开始游戏按钮"
+    },
     "abyss_back": {
       "x": 88,
       "y": 908,
@@ -199,8 +224,8 @@
       "description": "calendar visible gift"
     },
     "calendar_top": {
-      "x": 318,
-      "y": 119,
+      "x": 326,
+      "y": 115,
       "description": "top calendar entry on home"
     },
     "character_synthesize": {
@@ -783,6 +808,11 @@
       "x": 120,
       "y": 696,
       "description": "quick patrol left icon/video area"
+    },
+    "reward_reveal": {
+      "x": 254,
+      "y": 421,
+      "description": "reveal all reward items below the reward title"
     },
     "reward_dismiss": {
       "x": 250,

@@ -30,7 +30,7 @@ from scripts.zombie_tasks.resume import (
 
 MOCK_BOUNDS = "2,33,508,949"
 # 角色页的一键合成是最后执行的独立阶段，避免改变既有日常顺序。
-DAILY_PHASE_ORDER = ("patrol", "lucky_star", "auction_king", "mechanical_shock", "armed_descent", "mimic_card_library", "battle_pass", "calendar", "welfare", "mail", "legion", "journey", "base", "shop", "character")
+DAILY_PHASE_ORDER = ("patrol", "lucky_star", "auction_king", "mechanical_shock", "armed_descent", "mimic_card_library", "battle_pass", "calendar", "welfare", "mail", "home_elite", "legion", "journey", "base", "shop", "character")
 DAILY_PHASE_COMMANDS = {
     "patrol": "patrol-full-from-home",
     "lucky_star": "lucky-star",
@@ -42,6 +42,7 @@ DAILY_PHASE_COMMANDS = {
     "calendar": "calendar-claim",
     "welfare": "welfare-claim",
     "mail": "mail-claim",
+    "home_elite": "home-elite",
     "legion": "legion-daily-rewards",
     "journey": "journey-daily-rewards",
     "base": "base-training-hall",
@@ -62,11 +63,13 @@ _TASK_NAMES = {
     "calendar": "日历礼包",
     "welfare": "福利免费奖励",
     "mail": "邮件奖励",
+    "home.elite": "精英战斗",
     "legion.daily_cut": "军团每日一刀",
     "legion.foreign_rewards": "军团异域挑战奖励",
     "legion.shop_purchases": "军团商店采购",
     "legion.glory_battlefield": "荣耀战场",
     "legion.journey_gifts": "军团征途礼物",
+    "legion.beast_hunt": "兽巢围猎",
     "journey.resources": "征途资源",
     "journey.purifier": "净化者招募",
     "journey.library": "霍尔的藏书馆",
@@ -90,8 +93,10 @@ _DAILY_TASK_ROUTES = {
     "mechanical.shock": ("首页", "机械震荡"), "pass.daily": ("首页", "通行证"),
     "armed.descent": ("首页", "武装降临"), "mimic.card_library": ("首页", "拟态牌库"),
     "calendar": ("首页", "日历礼包"), "welfare": ("首页", "福利"), "mail": ("首页", "邮件"),
+    "home.elite": ("首页", "精英战斗"),
     "legion.daily_cut": ("军团", "每日一刀"), "legion.foreign_rewards": ("军团", "异域挑战"),
     "legion.glory_battlefield": ("军团", "玩法大厅"),
+    "legion.beast_hunt": ("军团", "兽巢围猎"),
     "legion.shop_purchases": ("军团", "军团商店"), "legion.journey_gifts": ("军团", "征途礼物"),
     "journey.resources": ("征途", "征途地图"), "journey.purifier": ("征途", "净化者"), "journey.library": ("征途", "霍尔的藏书馆"),
     "character.role": ("角色", "一键合成"),
@@ -160,6 +165,7 @@ _COMMANDS = {
     "patrol-ads-from-home": ("首页广告巡逻", "首页"),
     "patrol-quick-batch": ("普通快速巡逻批次", "巡逻面板"),
     "mail-claim": ("邮件奖励", "首页"),
+    "home-elite": ("精英战斗", "战斗首页"),
     "calendar-claim": ("日历礼包", "首页"),
     "welfare-claim": ("福利免费奖励", "首页"),
     "journey-resource-claim": ("征途资源", "首页"),
@@ -180,6 +186,7 @@ _COMMANDS = {
     "legion-reward-claims": ("军团挑战领奖", "首页"),
     "legion-sweep-batch": ("军团扫荡批次", "异域挑战页"),
     "legion-glory-battlefield": ("荣耀战场", "军团页"),
+    "legion-beast-hunt": ("兽巢围猎", "军团页"),
     "legion-journey-gifts": ("军团征途礼物", "军团页"),
     "legion-shop-purchases": ("军团商店采购", "军团页"),
     "shop-training-hall": ("商城免费金币", "首页"),
@@ -204,6 +211,7 @@ _COMMAND_CATEGORIES = {
     "legion-reward-claims": "legion",
     "legion-sweep-batch": "legion",
     "legion-glory-battlefield": "legion",
+    "legion-beast-hunt": "legion",
     "legion-journey-gifts": "legion",
     "legion-shop-purchases": "legion",
     "journey-resource-claim": "journey",
@@ -488,8 +496,8 @@ def build_catalog() -> dict[str, object]:
     # 命令列表遵循每日任务首次出现的业务顺序，别名紧跟对应操作，便于对照修改。
     display_order = [
         "daily-rewards", "patrol-full-from-home", "patrol-quick-batch", "patrol-ads-batch", "patrol-ads-from-home",
-        "lucky-star", "auction-king", "mechanical-shock", "armed-descent", "mimic-card-library", "battle-pass-daily", "calendar-claim", "welfare-claim", "mail-claim",
-        "legion-daily-rewards", "legion-reward-claims", "legion-sweep-batch", "legion-shop-purchases", "legion-glory-battlefield", "legion-journey-gifts",
+        "lucky-star", "auction-king", "mechanical-shock", "armed-descent", "mimic-card-library", "battle-pass-daily", "calendar-claim", "welfare-claim", "mail-claim", "home-elite",
+        "legion-daily-rewards", "legion-reward-claims", "legion-sweep-batch", "legion-shop-purchases", "legion-glory-battlefield", "legion-journey-gifts", "legion-beast-hunt",
         "journey-daily-rewards", "journey-resource-claim", "journey-purifier-recruit", "journey-library",
         "character-synthesize",
         "base-training-hall", "base-training-hall-global-rescue", "base-training-hall-global-expedition", "base-training-hall-deep-abyss",
@@ -622,7 +630,7 @@ def _phase_args(
         args.mimic_task_claims = prefer_gate("mimic_task_claims", mimic_gate_values[2])
         args.mimic_one_click_claim_state = prefer_gate("mimic_one_click_claim_state", mimic_gate_values[3])
     first_local = phase.local_task_ids[0]
-    if phase.id == "legion" and first_local in {"shop", "glory_battlefield", "journey_gifts"} and has_previous_task:
+    if phase.id == "legion" and first_local in {"shop", "glory_battlefield", "journey_gifts", "beast_hunt"} and has_previous_task:
         args.desktop_navigate_legion = True
     if phase.id == "base" and has_previous_task:
         args.desktop_navigate_base = True
@@ -644,6 +652,7 @@ def _phase_first_task(phase_id: str) -> str:
         "calendar": "calendar",
         "welfare": "welfare",
         "mail": "mail",
+        "home_elite": "home.elite",
         "legion": "daily_cut",
         "journey": "resources",
         "base": "cafeteria",
@@ -739,8 +748,8 @@ def _call_phase_with_events(
             raise WorkerError(f"阶段 {phase.id} 返回未知子任务：{local_id}")
         report_task(local_to_global[local_id], status)
 
-    # 日历、福利、邮件和角色都是单步命令，由执行器在处理器外补齐叶任务事件。
-    single_handler_task = phase.local_task_ids[0] if phase.id in {"calendar", "welfare", "mail", "character"} else None
+    # 日历、福利、邮件、首页精英和角色都各自对应一个叶任务，由执行器在处理器外补齐叶任务事件。
+    single_handler_task = phase.local_task_ids[0] if phase.id in {"calendar", "welfare", "mail", "home_elite", "character"} else None
     if single_handler_task is not None:
         report_local(single_handler_task, "started")
     _run_daily_phase(

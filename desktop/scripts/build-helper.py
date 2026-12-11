@@ -30,7 +30,8 @@ def main() -> int:
     source.write_text(zombie_common.CGCLICK_SOURCE, encoding="utf-8")
     subprocess.run(
         [
-            "clang",
+            "clang", "-x", "objective-c", "-fobjc-arc",
+            "-framework", "Vision", "-framework", "Foundation",
             "-O2",
             "-framework",
             "ApplicationServices",

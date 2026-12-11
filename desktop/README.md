@@ -59,7 +59,7 @@ npm run build:app
 
 此命令要求先设置本地签名身份，会重新打包 worker sidecar、Web 界面与 `.app`，但不会更改 `/Applications`。更新任务目录、参数或点击流程后，日常使用建议运行 `npm run upgrade:macos`。
 
-唯一交付包位于 `desktop/release/向僵尸开炮日常助手.app`。Tauri 的 `target` 目录只作构建暂存；签名验证成功后会清理其中的 `.app`，避免留下第二份容易混淆的应用。签名覆盖 worker、点击 helper 与整个 `.app`，并通过 strict 验证。应用的权限提示不会替您开启系统设置开关；系统事件授权通过只读查询检查，不代表辅助功能已授权。此应用不需要“屏幕录制”权限。请先保持“模拟运行”，确认游戏窗口和起始页面，再切换实时执行。
+唯一交付包位于 `desktop/release/向僵尸开炮日常助手.app`。Tauri 的 `target` 目录只作构建暂存；签名验证成功后会清理其中的 `.app`，避免留下第二份容易混淆的应用。签名覆盖 worker、点击 helper 与整个 `.app`，并通过 strict 验证。应用的权限提示不会替您开启系统设置开关；系统事件授权通过只读查询检查，不代表辅助功能已授权。商城「特惠礼包」的免费金币检查会截取商品卡片并识别文字。截图或识别不可用时，该项跳过。请先保持“模拟运行”，确认游戏窗口和起始页面，再切换实时执行。
 
 开发预览也使用相同的独立 worker：
 
@@ -88,7 +88,8 @@ npm run self-test -- "/absolute/path/向僵尸开炮日常助手.app/Contents/Ma
 ## 使用
 
 - “每日任务”按游戏底部 Tab → 模块 → 任务三级展示，叶子始终按 `DAILY_TASK_IDS` 的业务顺序排列；可增删、启用或停用，并可从指定任务起跑。页面保留执行控制和起点，不单独维护任务参数。
-- “单条命令”会按 worker 提供的参数目录生成选择器、数字输入和开关；入口页面会跟随 `--from-task` 选择变化。与日常阶段重叠的参数只保存一份，单条命令和每日阶段会读取同一值。
+- “单条命令”会按 worker 提供的参数目录生成选择器、数字输入和开关，入口页面会跟随 `--from-task` 选择变化。与日常阶段重叠的参数只保存一份，单条命令和每日阶段会读取同一值。业务等待按当前命令展示，综合每日命令可查看全部等待组。每日任务列表可独立滚动，并在界面刷新时保留滚动位置。
+- 每日任务包含邮件后的两局精英战斗和征途礼物后的一次兽巢围猎。对应独立命令、输入前检查和续跑入口见[脚本说明](../scripts/README.md#首页精英战斗)。
 - 固定点击与拖动坐标由 `~/Library/Application Support/app.codex.zombiefire.daily/coordinates.json` 管理；首次启动会从随包默认文件创建它。按稳定动作 ID 修改 `x`/`y` 后，下次任务运行即读取新坐标，不需要重新构建或安装。坐标以游戏窗口左上角为原点，基准大小为 508×949；只有首次安装包含外置坐标加载逻辑的版本时才需要升级一次。
   - macOS 可用 `open -t "$HOME/Library/Application Support/app.codex.zombiefire.daily/coordinates.json"` 打开文件；动作 ID 可从 `actions` 键名查找，保存后用 `python3 -m json.tool "$HOME/Library/Application Support/app.codex.zombiefire.daily/coordinates.json" >/dev/null` 检查 JSON 格式。
 - 任务业务等待由 `~/Library/Application Support/app.codex.zombiefire.daily/business_waits.json` 管理；首次启动会从随包默认值创建。按 `waits` 下的任务组和稳定等待 ID 修改后，下一次 worker 运行就会读取，无需重新构建或安装。任务组包括 `base`、`home`、`journey`、`patrol`、`legion`、`legion_journey_gifts`、`armed`、`mimic`、`mechanical_shock` 和 `battle_pass`；这里集中管理任务模块的 `BUSINESS_WAITS`、广告/领奖等等待表，以及原先散落在任务代码中的页面暂停。
@@ -96,6 +97,7 @@ npm run self-test -- "/absolute/path/向僵尸开炮日常助手.app/Contents/Ma
 - 首页左侧入口映射：第 1 位是 `armed_descent_entry` `(77,169)`，按用户指定；第 4 位是 `mimic_card_library_entry` `(77,292)`，依据现有 `y=169、211、333` 间距估算，未实机验证。用户确认当前左侧没有机械震荡；`mechanical_shock_entry` 保留原坐标、不分配位置编号并禁用自动点击，桌面每日计划中也暂时停用该任务，等待新的槽位信息。
 - App 参数表单默认领取状态为“可领取”、动画状态为“已勾选”，任务领取数为 3；普通/广告巡逻次数、军团扫荡次数、基地挑战次数和等待值沿用每日复合命令的现有默认值。它们是表单默认配置，不代表当前游戏页面状态。独立 CLI 的 `mechanical-shock` 默认使用 `checked`/`3`/`available`，`armed-descent` 默认使用 `checked`/`available`/`3`；这些固定假设可由参数覆盖，不代表页面观察。`daily-rewards` 及其他 CLI gate 仍需显式提供，否则相应任务安全跳过。
 - 独立 `battle-pass-daily` 命令默认假设绿色免费“一键领取”和当天直免“签到”均可领取，可通过参数覆盖；默认值不代表页面观察。App 每日组合任务复用单条命令中的领奖设置，牌海列阵未设置时使用“可领取”默认值，保存“已领取”则跳过对应领奖；独立 CLI 留空仍跳过并标记部分完成。周日下拉只沿作战计划左侧空边缘拖动一次，坐标为截图布局推断，尚未实机验证。
+- 领奖弹窗的展开和关闭采用固定时序。旧的领奖刷新和广告关闭等待仍可留在已有配置中，相关字段已从表单移除。
 - 实时运行期间可使用界面停止按钮，或按 `⌃⌥⌘K` 请求停止。停止会先等待当前鼠标操作完成；进程未在宽限期内结束时，App 才会强制清理该次启动的进程组。
 - 窗口默认不置顶，避免遮挡游戏和游戏内点击位置。需要时可点击右上角“置顶窗口”。
 - 首页会分别显示辅助功能与 System Events 自动化权限。“检查权限”只读检查；“前往授权”在辅助功能未授权时会发出系统提示并打开辅助功能设置，已授权时会做有界只读的 System Events 检查，必要时可能触发 Apple Events 提示或打开自动化设置。系统不会替用户开启开关；实时任务启动前后端还会再次预检，任一项未就绪都不会启动计划。两项权限都已授权且读取无错误时，提示自动收起；异常状态仍显示。

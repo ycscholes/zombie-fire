@@ -9,6 +9,7 @@ export const PHASE_NAMES = {
   calendar: "日历礼包",
   welfare: "福利奖励",
   mail: "邮件奖励",
+  home_elite: "精英战斗",
   legion: "军团事务",
   journey: "征途任务",
   base: "基地挑战",
@@ -42,6 +43,7 @@ export const DAILY_PHASE_COMMANDS = {
   calendar: "calendar-claim",
   welfare: "welfare-claim",
   mail: "mail-claim",
+  home_elite: "home-elite",
   legion: "legion-daily-rewards",
   journey: "journey-daily-rewards",
   base: "base-training-hall",
@@ -213,9 +215,19 @@ export function groupCommandsByCategory(source) {
   return [...groups.values()];
 }
 
+// 旧配置仍可读取，领奖关闭的固定时序不在业务等待设置中展示。
+const REPLACED_REWARD_WAITS = new Set([
+  "ad_close", "claim_refresh", "legion_sweep_confirm", "mail_claim_all",
+  "patrol_ad_close", "patrol_claim", "play_shop_skill_manual", "quick_patrol_reward",
+  "task_refresh", "welfare_entry",
+]);
+
 // 单条命令仅展示所属任务的等待组；综合每日命令包含全部组。
 export function commandWaitGroups(commandId, waits) {
-  if (commandId === "daily-rewards") return Object.entries(waits);
+  const groupsWithActiveWaits = Object.fromEntries(Object.entries(waits).map(([group, values]) => [
+    group, Object.fromEntries(Object.entries(values).filter(([name]) => !REPLACED_REWARD_WAITS.has(name))),
+  ]));
+  if (commandId === "daily-rewards") return Object.entries(groupsWithActiveWaits);
   const exact = {
     "armed-descent": ["armed"], "mimic-card-library": ["mimic"],
     "mechanical-shock": ["mechanical_shock"], "battle-pass-daily": ["battle_pass"],
@@ -224,6 +236,10 @@ export function commandWaitGroups(commandId, waits) {
     "legion-daily-rewards": ["legion", "legion_journey_gifts"],
   };
   const groups = exact[commandId] ?? (commandId.startsWith("patrol-") ? ["patrol"] : commandId.startsWith("journey-") || commandId === "character-synthesize" ? ["journey"] : commandId.startsWith("base-") ? ["base"] : commandId.startsWith("legion-") ? ["legion"] : []);
-  const homeKeys = { "calendar-claim": ["calendar_top"], "mail-claim": ["right_menu", "mail_entry", "mail_claim_all", "mail_close"], "welfare-claim": ["right_menu", "welfare_entry", "welfare_menu_drag", "welfare_reward_popup_dismiss"] };
-  return groups.filter((group) => waits[group]).map((group) => [group, homeKeys[commandId] ? Object.fromEntries(Object.entries(waits[group]).filter(([name]) => homeKeys[commandId].includes(name))) : waits[group]]);
+  const homeKeys = { "calendar-claim": ["calendar_top"], "mail-claim": ["right_menu", "mail_entry", "mail_close"], "welfare-claim": ["right_menu", "welfare_menu_drag", "welfare_reward_popup_dismiss"] };
+  return groups.filter((group) => groupsWithActiveWaits[group]).map((group) => {
+    const values = groupsWithActiveWaits[group];
+    const keys = homeKeys[commandId];
+    return [group, keys ? Object.fromEntries(Object.entries(values).filter(([name]) => keys.includes(name))) : values];
+  });
 }

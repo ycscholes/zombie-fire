@@ -5,6 +5,7 @@ from __future__ import annotations
 from ..zombie_common import *
 from ..zombie_actions import *
 from ..zombie_waits import load_wait_group
+from . import base
 
 BUSINESS_WAITS = load_wait_group("home")
 
@@ -38,7 +39,7 @@ def command_mail_claim(args: argparse.Namespace) -> int:
     print(f"mail claim: clicked reward-dismiss via {backend}", flush=True)
     backend = perform_action("mail_close", *points["mail_close"], args.backend, bounds, BUSINESS_WAITS)
     print(f"mail claim: clicked close via {backend}", flush=True)
-    backend = perform_action("mail_menu_dismiss", *points["mail_menu_dismiss"], args.backend, bounds, BUSINESS_WAITS, kind="dismiss")
+    backend = perform_action("mail_menu_dismiss", *points["mail_menu_dismiss"], args.backend, bounds, BUSINESS_WAITS)
     print(f"mail claim complete: dismissed menu via {backend}")
     return 0
 def command_calendar_claim(args: argparse.Namespace) -> int:
@@ -113,4 +114,29 @@ def command_welfare_claim(args: argparse.Namespace) -> int:
     print(f"welfare claim: dismissed automatic free reward via {backend}", flush=True)
     backend = perform_action("back_bottom_left", *points["back_bottom_left"], args.backend, bounds, BUSINESS_WAITS)
     print(f"welfare claim complete: returned without visiting recharge tabs via {backend}")
+    return 0
+
+
+
+def command_home_elite(args: argparse.Namespace) -> int:
+    """从战斗首页选择精英，开局并退出两次，最后停在战斗首页。"""
+    bounds = prepare_command_bounds(args)
+    points = scaled_points(
+        bounds, "elite_select", "elite_start", "reward_dismiss",
+        "abyss_pause", "abyss_pause_exit", "abyss_fail_return",
+    )
+    if args.dry_run:
+        print(f"home elite dry-run: select elite, start and exit twice, return to battle page; points={points}")
+        return 0
+
+    # 开局后若输入失败，当前画面可能是加载、战斗或结算，交由日常流程停止。
+    set_phase_state(args, "elite_battle_in_progress")
+    base._click_action(args, points, "elite_select", bounds)
+    for _ in range(2):
+        base._click_action(
+            args, points, "elite_start", bounds,
+            business_wait_seconds=base.BUSINESS_WAITS["abyss_challenge"],
+        )
+        base.exit_challenge(args, points, bounds)
+    print("home elite: two start-and-exit rounds attempted", flush=True)
     return 0

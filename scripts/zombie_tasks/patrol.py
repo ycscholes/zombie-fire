@@ -48,8 +48,9 @@ def command_patrol_ads_batch(args: argparse.Namespace) -> int:
             bounds=bounds,
             backend_name=args.backend,
             ad_wait=BUSINESS_WAITS["patrol_ad_start"],
-            close_wait=BUSINESS_WAITS["patrol_ad_close"],
-            start_click=perform_reward_click,
+            ensure_ready=True,
+            readiness_fn=ensure_game_ready_after_ad,
+            start_click=perform_click,
             close_click=perform_reward_click,
             dismiss_click=perform_dismiss_click,
             sleep_fn=sleep_between,
@@ -72,22 +73,20 @@ def patrol_full_points(bounds: Bounds) -> Dict[str, Tuple[int, int]]:
     )
 
 
-def dismiss_reward_once(
+def dismiss_patrol_reward(
     args: argparse.Namespace | Dict[str, Tuple[int, int]],
     points: Dict[str, Tuple[int, int]] | str,
     bounds: Bounds,
     *,
     label: str,
 ) -> str:
-    # 奖励弹窗关闭后不再补点同一坐标，避免第二击落到已恢复的游戏页面。
-    """巡逻奖励：只点击一次关闭弹窗，避免重复点击落到后方游戏页面。"""
+    """巡逻奖励：按通用时序展开全部奖励，再关闭弹窗。"""
     if isinstance(args, dict):
         backend = run_reward_claim_cycle(
             claim_point=None,
             dismiss_point=args["reward_dismiss"],
             bounds=bounds,
             backend_name=str(points),
-            claim_wait=0,
             dismiss_click=perform_dismiss_click,
         )
     else:
@@ -97,15 +96,11 @@ def dismiss_reward_once(
             dismiss_point=points["reward_dismiss"],
             bounds=bounds,
             backend_name=args.backend,
-            claim_wait=0,
             dismiss_wait=BUSINESS_WAITS["patrol_reward_dismiss"],
             dismiss_click=perform_dismiss_click,
             sleep_fn=sleep_between,
         )
-    print(f"{label}: clicked reward-dismiss once via {backend}", flush=True)
-    # 旧的冗余第二次点击保留作校准记录；如日后弹窗行为变化，可据此恢复。
-    # backend = _perform_event("patrol_reward_dismiss", points["reward_dismiss"], args, bounds, kind="dismiss")
-    # print(f"{label}: clicked reward-dismiss 2/2 via {backend}", flush=True)
+    print(f"{label}: clicked reward-dismiss via {backend}", flush=True)
     return backend
 
 
@@ -182,7 +177,7 @@ def command_patrol_full_from_home(args: argparse.Namespace) -> int:
         print(f"patrol full: clicked patrol truck via {backend}", flush=True)
         backend = _perform_event("patrol_claim", points["patrol_claim"], args, bounds, kind="reward")
         print(f"patrol full: clicked patrol claim via {backend}", flush=True)
-        backend = dismiss_reward_once(args, points, bounds, label="patrol full claim")
+        backend = dismiss_patrol_reward(args, points, bounds, label="patrol full claim")
         report_desktop_task(args, "claim", "completed")
     elif tasks:
         # A resumed quick/ad task starts with the patrol panel already open.
@@ -193,7 +188,7 @@ def command_patrol_full_from_home(args: argparse.Namespace) -> int:
         for idx in range(args.quick_times):
             backend = _perform_event("quick_patrol_reward", points["quick_patrol"], args, bounds, kind="reward")
             print(f"patrol full quick {idx + 1}/{args.quick_times}: clicked quick-patrol via {backend}", flush=True)
-            backend = dismiss_reward_once(
+            backend = dismiss_patrol_reward(
                 args,
                 points,
                 bounds,
@@ -210,10 +205,9 @@ def command_patrol_full_from_home(args: argparse.Namespace) -> int:
                 bounds=bounds,
                 backend_name=args.backend,
                 ad_wait=BUSINESS_WAITS["patrol_ad_start"],
-                close_wait=BUSINESS_WAITS["patrol_ad_close"],
                 ensure_ready=True,
                 start_click=perform_click,
-                close_click=perform_click,
+                close_click=perform_reward_click,
                 dismiss_click=perform_dismiss_click,
                 sleep_fn=sleep_between,
                 readiness_fn=ensure_game_ready_after_ad,
@@ -280,7 +274,7 @@ def command_patrol_quick_batch(args: argparse.Namespace) -> int:
         count=args.times,
         between=BUSINESS_WAITS["quick_patrol_between"],
         steps=(
-            ("quick_patrol", "quick patrol {index}/{count}: clicked quick-patrol via {backend}", BUSINESS_WAITS["quick_patrol_reward"]),
+            ("quick_patrol", "quick patrol {index}/{count}: clicked quick-patrol via {backend}", 0),
             ("reward_dismiss", "quick patrol {index}/{count}: clicked reward-dismiss via {backend}", 0),
         ),
     )

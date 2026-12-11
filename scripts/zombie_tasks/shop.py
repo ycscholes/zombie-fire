@@ -75,7 +75,19 @@ def command_shop_training_hall(args: argparse.Namespace) -> int:
         if "resource_gold" in selection.remaining:
             backend = perform_click(*points["shop_special_pack_tab"], args.backend, bounds)
             print(f"shop training hall: opened special-pack tab via {backend}", flush=True)
-        backend = perform_reward_click(*points["shop_gold_free"], args.backend, bounds)
+        # 领完会移走免费金币卡，右侧的付费卡随即补位。只识别原卡片内部的名称与价格。
+        x, y = points["shop_gold_free"]
+        half_width = round(40 * bounds.width / BASE_WIDTH)
+        label_height = round(33 * bounds.height / BASE_HEIGHT)
+        button_padding = round(13 * bounds.height / BASE_HEIGHT)
+        ensure_unchanged_game_window(bounds)
+        labels = read_screen_text(x - half_width, y - label_height, 2 * half_width, label_height + button_padding)
+        if not {"金币", "免费"} <= labels:
+            args.task_skipped_reason = "特惠礼包原位置未同时识别到金币和免费，已跳过"
+            print(f"shop training hall: {args.task_skipped_reason}", flush=True)
+            report_desktop_task(args, "special_pack_gold", "skipped")
+            return 0
+        backend = perform_reward_click(x, y, args.backend, bounds)
         print(f"shop training hall: claimed special-pack gold via {backend}", flush=True)
         backend = perform_dismiss_click(*points["reward_dismiss"], args.backend, bounds)
         print(f"shop training hall complete: dismissed special-pack reward via {backend}")

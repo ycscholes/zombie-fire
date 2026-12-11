@@ -189,8 +189,33 @@ def command_legion_glory_battlefield(args: argparse.Namespace) -> int:
     return 0
 
 
+def command_legion_beast_hunt(args: argparse.Namespace) -> int:
+    """兽巢围猎：从军团页进入，挑战一次，复用战斗退出流程并返回军团。"""
+    from .base import exit_challenge
+
+    bounds = prepare_command_bounds(args)
+    args.active_bounds = bounds
+    entry = "legion_beast_hunt_entry"
+    challenge = "legion_beast_hunt_challenge"
+    back = "legion_beast_hunt_back"
+    steps = (entry, challenge, "reward_dismiss", "abyss_pause", "abyss_pause_exit", "abyss_fail_return", back)
+    points = scaled_points(bounds, *steps)
+    if args.dry_run:
+        print(f"legion beast hunt dry-run: steps={steps}, points={points}")
+        return 0
+
+    set_phase_state(args, "legion_beast_hunt_in_progress")
+    perform_click(*points[entry], args.backend, bounds)
+    perform_click(*points[challenge], args.backend, bounds)
+    exit_challenge(args, points, bounds)
+    perform_click(*points[back], args.backend, bounds)
+    set_phase_state(args, "legion_opened")
+    print("legion beast hunt: attempted one challenge exit and return to Legion", flush=True)
+    return 0
+
+
 def command_legion_daily_rewards(args: argparse.Namespace) -> int:
-    """军团每日任务：依次执行每日一刀、异域挑战领奖、商店购买、荣耀战场和征途赠礼。"""
+    """军团每日任务：依次执行每日一刀、异域挑战领奖、商店购买、荣耀战场、征途赠礼，最后挑战兽巢围猎。"""
     selection = select_enabled_task_suffix(
         LOCAL_TASK_IDS["legion-daily-rewards"],
         getattr(args, "from_task", None),
@@ -216,14 +241,16 @@ def command_legion_daily_rewards(args: argparse.Namespace) -> int:
             f"sweep_times={args.sweep_times}, event_waits={BUSINESS_WAITS}, points={points}"
         )
 
-    # 子任务顺序同时用于真实执行和预演；征途赠礼必须最后执行。
+    # 子任务顺序同时用于真实执行和预演。
     handlers = {
         "daily_cut": _run_legion_daily_cut,
         "foreign_rewards": command_legion_reward_claims,
         "shop": command_legion_shop_purchases,
-        # 玩法大厅的荣耀战场放在征途赠礼前，维持征途赠礼最后执行。
+        # 先完成玩法大厅的荣耀战场，再领取征途赠礼。
         "glory_battlefield": command_legion_glory_battlefield,
         "journey_gifts": command_legion_journey_gifts,
+        # 征途赠礼回到军团页后，最后挑战一次兽巢围猎并返回。
+        "beast_hunt": command_legion_beast_hunt,
     }
     # 模拟与真实执行共用同一子任务顺序，桌面事件包住每个既有处理器。
     navigate_pending = not args.dry_run and bool(getattr(args, "desktop_navigate_legion", False))
@@ -364,7 +391,7 @@ def command_legion_sweep_batch(args: argparse.Namespace) -> int:
         reward_actions=frozenset({"confirm"}),
         steps=(
             ("sweep", "legion sweep {index}/{count}: clicked sweep via {backend}", BUSINESS_WAITS["legion_sweep"]),
-            ("confirm", "legion sweep {index}/{count}: clicked confirm via {backend}", BUSINESS_WAITS["legion_sweep_confirm"]),
+            ("confirm", "legion sweep {index}/{count}: clicked confirm via {backend}", 0),
             ("dismiss", "legion sweep {index}/{count}: clicked reward-dismiss via {backend}", 0),
         ),
         click_fn=perform_click,

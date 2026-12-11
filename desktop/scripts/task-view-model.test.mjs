@@ -180,10 +180,17 @@ test("首页四项奖励合并为一组并保留业务阶段", () => {
 });
 
 test("业务等待随单条命令过滤，首页命令只显示相关项", () => {
-  const waits = { home: { calendar_top: 0.3, mail_entry: 0.3 }, journey: { journey_tab: 3.5 }, armed: { entry: 0.5 } };
+  const waits = {
+    home: { calendar_top: 0.3, mail_entry: 0.3, mail_claim_all: 0.5 },
+    journey: { journey_tab: 3.5 },
+    armed: { entry: 0.5, task_refresh: 0.5, ad_close: 2 },
+  };
+  const home = { calendar_top: 0.3, mail_entry: 0.3 };
+  const armed = { entry: 0.5 };
   assert.deepEqual(commandWaitGroups("calendar-claim", waits), [["home", { calendar_top: 0.3 }]]);
+  assert.deepEqual(commandWaitGroups("mail-claim", waits), [["home", { mail_entry: 0.3 }]]);
   assert.deepEqual(commandWaitGroups("journey-library", waits), [["journey", waits.journey]]);
-  assert.deepEqual(commandWaitGroups("armed-descent", waits), [["armed", waits.armed]]);
+  assert.deepEqual(commandWaitGroups("armed-descent", waits), [["armed", armed]]);
   assert.deepEqual(commandWaitGroups("lucky-star", waits), []);
-  assert.deepEqual(commandWaitGroups("daily-rewards", waits), Object.entries(waits));
+  assert.deepEqual(commandWaitGroups("daily-rewards", waits), [["home", home], ["journey", waits.journey], ["armed", armed]]);
 });

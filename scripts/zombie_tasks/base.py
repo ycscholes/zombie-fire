@@ -112,8 +112,6 @@ def _purchase_play_shop_item(
     print(f"base training hall shop: opened {item_action} via {backend}", flush=True)
     perform_click(*points["play_shop_max"], args.backend, bounds)
     perform_reward_click(*points["play_shop_buy"], args.backend, bounds)
-    if item_action == "play_shop_skill_manual":
-        sleep_between(BUSINESS_WAITS["play_shop_skill_manual"])
     perform_dismiss_click(*points["play_shop_reward_dismiss"], args.backend, bounds)
     perform_click(*points["play_shop_modal_close"], args.backend, bounds)
     print(f"base training hall shop: completed {item_action}", flush=True)
@@ -215,7 +213,7 @@ def _run_battlefield_contest_subtask(
 ) -> None:
     """战场争霸：领取城堡奖励，按指定次数扫荡列表末项后返回训练大厅。"""
     _click_action(args, points, "battle_challenge", bounds)
-    _click_action(args, points, "battle_castle", bounds)
+    _click_action(args, points, "battle_castle", bounds, reward=True)
     _click_action(args, points, "reward_dismiss", bounds, dismiss=True)
     _click_action(args, points, "battle_modal_challenge", bounds)
     scroll_to_bottom(args, "battle_modal_drag_start", "battle_modal_drag_end")

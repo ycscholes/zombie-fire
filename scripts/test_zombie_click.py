@@ -8,7 +8,7 @@ import sys
 import tempfile
 import unittest
 from contextlib import redirect_stdout
-from unittest.mock import Mock, patch
+from unittest.mock import Mock, call, patch
 
 from scripts import zombie_actions
 
@@ -274,7 +274,7 @@ class ArmedDescentTests(unittest.TestCase):
             events,
             [
                 ("click", p("armed_descent_entry")), ("click", p("armed_skip_animation")),
-                ("reward", p("armed_free_draw_ad")), ("click", p("ad_close_top")),
+                ("click", p("armed_free_draw_ad")), ("reward", p("ad_close_top")),
                 ("dismiss", p("reward_dismiss")), ("click", p("armed_tasks")),
                 ("reward", p("armed_task_claim_first")), ("dismiss", p("reward_dismiss")),
                 ("click", p("armed_tasks_close")), ("tab", p("armed_arsenal_tab")),
@@ -472,6 +472,8 @@ class ShopTrainingHallTests(unittest.TestCase):
         events: list[object] = []
         with (
             patch.object(zombie_click, "prepare_command_bounds", return_value=bounds),
+            patch.object(zombie_click._shop, "ensure_unchanged_game_window"),
+            patch.object(zombie_click._shop, "read_screen_text", return_value={"金币", "免费"}),
             patch.object(
                 zombie_click,
                 "perform_click",
@@ -497,6 +499,22 @@ class ShopTrainingHallTests(unittest.TestCase):
                 (point("reward_dismiss")[0], point("reward_dismiss")[1], "dismiss"),
             ],
         )
+
+    def test_shop_special_pack_never_clicks_the_replacement_paid_card(self) -> None:
+        args = zombie_click.build_parser().parse_args(["shop-training-hall", "--from-task", "special_pack_gold"])
+        bounds = zombie_click.Bounds("WeChat", "com.tencent.xinWeChat", 2, 33, 508, 949)
+        for labels in ({"体力", "60"}, {"体力", "免费"}, {"金币", "60"}, set()):
+            with (
+                self.subTest(labels=labels),
+                patch.object(zombie_click, "prepare_command_bounds", return_value=bounds),
+                patch.object(zombie_click._shop, "ensure_unchanged_game_window"),
+                patch.object(zombie_click._shop, "read_screen_text", return_value=labels),
+                patch.object(zombie_click, "perform_reward_click") as claim,
+                patch.object(zombie_click, "perform_dismiss_click") as dismiss,
+            ):
+                self.assertEqual(zombie_click.command_shop_training_hall(args), 0)
+                claim.assert_not_called()
+                dismiss.assert_not_called()
 
     def test_shop_resource_scroll_and_gold600_coordinates_are_calibrated(self) -> None:
         self.assertEqual(
@@ -776,6 +794,7 @@ class FocusEligibilityTests(unittest.TestCase):
             [
                 point("journey_tab"),
                 point("journey_gold_claim"),
+                point("reward_reveal"),
                 point("reward_dismiss"),
             ],
         )
@@ -1019,7 +1038,7 @@ class FocusEligibilityTests(unittest.TestCase):
         )
 
 
-    def test_perform_dismiss_click_has_no_fixed_post_dismiss_wait(self) -> None:
+    def test_perform_dismiss_click_waits_half_a_second_between_taps(self) -> None:
         bounds = zombie_click.Bounds("WeChat", "com.tencent.xinWeChat", 2, 33, 508, 949)
         with (
             patch.object(zombie_click, "perform_click", return_value="cgclick") as click,
@@ -1027,10 +1046,13 @@ class FocusEligibilityTests(unittest.TestCase):
         ):
             self.assertEqual(zombie_click.perform_dismiss_click(10, 20, "cgclick", bounds), "cgclick")
 
-        click.assert_called_once_with(10, 20, "cgclick", bounds, False)
-        sleep.assert_not_called()
+        self.assertEqual(click.call_args_list, [
+            call(256, 454, "cgclick", bounds, False),
+            call(10, 20, "cgclick", bounds, False, zombie_click.DISMISS_POST_ACTION_MIN_SECONDS),
+        ])
+        sleep.assert_called_once_with(0.5)
 
-    def test_perform_reward_click_waits_more_than_one_point_eight_seconds(self) -> None:
+    def test_perform_reward_click_waits_half_a_second(self) -> None:
         bounds = zombie_click.Bounds("WeChat", "com.tencent.xinWeChat", 2, 33, 508, 949)
         with (
             patch.object(zombie_click, "perform_click", return_value="cgclick") as click,
@@ -1038,7 +1060,7 @@ class FocusEligibilityTests(unittest.TestCase):
         ):
             self.assertEqual(zombie_click.perform_reward_click(10, 20, "cgclick", bounds), "cgclick")
 
-        click.assert_called_once_with(10, 20, "cgclick", bounds, False, zombie_click.REWARD_POST_ACTION_MIN_SECONDS)
+        click.assert_called_once_with(10, 20, "cgclick", bounds, False, 0.5)
         sleep.assert_not_called()
 
 
@@ -1143,22 +1165,32 @@ class FocusEligibilityTests(unittest.TestCase):
             args = parser.parse_args([command])
             self.assertEqual(args.ad_wait, 33.0)
 
-    def test_reward_dismiss_clicks_once_without_fixed_post_dismiss_wait(self) -> None:
+    def test_reward_cycle_dispatches_claim_and_two_dismissals_in_order(self) -> None:
         bounds = zombie_click.Bounds("WeChat", "com.tencent.xinWeChat", 2, 33, 508, 949)
-        points = {"reward_dismiss": (252, 853)}
+        events = []
+        common = zombie_click._common
+
+        def deliver(_backend, x, y):
+            events.append(("click", x, y))
+            return True, ""
+
         with (
-            patch.object(zombie_click, "perform_click", return_value="cgclick") as click,
-            patch.object(zombie_click.time, "sleep") as sleep,
+            patch.object(common, "input_preflight", return_value=("session", 0, "")),
+            patch.object(common, "try_click_backend", side_effect=deliver),
+            patch.object(common, "_wait", side_effect=lambda seconds: events.append(("wait", seconds))),
         ):
-            zombie_click.dismiss_reward_once(
-                points,
-                "cgclick",
-                bounds,
-                label="test reward",
+            common.run_reward_claim_cycle(
+                claim_point=(340, 500),
+                dismiss_point=(252, 853),
+                bounds=bounds,
+                backend_name="cgclick",
             )
 
-        click.assert_called_once_with(252, 853, "cgclick", bounds, False)
-        sleep.assert_not_called()
+        self.assertEqual(events, [
+            ("click", 340, 500), ("wait", 0.5),
+            ("click", 256, 454), ("wait", 0.5),
+            ("click", 252, 853), ("wait", 0.2),
+        ])
 
     def test_each_real_click_refocuses_before_verifying_and_dispatching(self) -> None:
         bounds = zombie_click.Bounds("WeChat", "com.tencent.xinWeChat", 2, 33, 508, 949)
@@ -1253,21 +1285,25 @@ class FocusEligibilityTests(unittest.TestCase):
                 zombie_click.scale_point(zombie_click.ACTIONS["legion_foreign_challenge"], bounds),
                 zombie_click.scale_point(zombie_click.ACTIONS["legion_sweep"], bounds),
                 zombie_click.scale_point(zombie_click.ACTIONS["legion_sweep_confirm"], bounds),
+                zombie_click.scale_point(zombie_click.ACTIONS["reward_reveal"], bounds),
                 zombie_click.scale_point(zombie_click.ACTIONS["legion_reward_popup_dismiss"], bounds),
                 zombie_click.scale_point(zombie_click.ACTIONS["legion_sweep"], bounds),
                 zombie_click.scale_point(zombie_click.ACTIONS["legion_sweep_confirm"], bounds),
+                zombie_click.scale_point(zombie_click.ACTIONS["reward_reveal"], bounds),
                 zombie_click.scale_point(zombie_click.ACTIONS["legion_reward_popup_dismiss"], bounds),
                 zombie_click.scale_point(zombie_click.ACTIONS["legion_reward_left"], bounds),
                 zombie_click.scale_point(zombie_click.ACTIONS["legion_reward_claim_top"], bounds),
+                zombie_click.scale_point(zombie_click.ACTIONS["reward_reveal"], bounds),
                 zombie_click.scale_point(zombie_click.ACTIONS["reward_dismiss"], bounds),
                 zombie_click.scale_point(zombie_click.ACTIONS["legion_personal_reward_tab"], bounds),
                 zombie_click.scale_point(zombie_click.ACTIONS["legion_personal_reward_claim_top"], bounds),
+                zombie_click.scale_point(zombie_click.ACTIONS["reward_reveal"], bounds),
                 zombie_click.scale_point(zombie_click.ACTIONS["reward_dismiss"], bounds),
                 zombie_click.scale_point(zombie_click.ACTIONS["legion_reward_panel_close"], bounds),
                 zombie_click.scale_point(zombie_click.ACTIONS["legion_foreign_challenge_back"], bounds),
             ],
         )
-        self.assertEqual(waits, [0.3, 0.3, 0.3, 0.3, 0.3, 0.3, 0.3])
+        self.assertEqual(waits, [0.3, 0.3, 0.3, 0.3, 0.3])
 
     def test_legion_reward_claims_rejects_row_selection_flags(self) -> None:
         with self.assertRaises(SystemExit):
@@ -1289,6 +1325,7 @@ class FocusEligibilityTests(unittest.TestCase):
             patch.object(zombie_click._legion, "command_legion_shop_purchases", return_value=0) as shop,
             patch.object(zombie_click._legion, "command_legion_journey_gifts", return_value=0) as gifts,
             patch.object(zombie_click._legion, "command_legion_glory_battlefield", return_value=0),
+            patch.object(zombie_click._legion, "command_legion_beast_hunt", return_value=0),
         ):
             self.assertEqual(zombie_click.command_legion_daily_rewards(args), 0)
 
@@ -1299,6 +1336,7 @@ class FocusEligibilityTests(unittest.TestCase):
                 point("legion_tab"),
                 point("legion_daily_cut"),
                 point("legion_cut_once"),
+                point("reward_reveal"),
                 point("reward_dismiss"),
                 point("legion_modal_close"),
             ],
@@ -1374,16 +1412,16 @@ class FocusEligibilityTests(unittest.TestCase):
         ):
             self.assertEqual(zombie_click.command_patrol_full_from_home(args), 0)
 
-        close_wait = events.index(("sleep", 1.5))
+        ad_closed = events.index(("click", *zombie_click.scale_point(zombie_click.ACTIONS["ad_close_top"], bounds)))
         ready = events.index("ready")
-        self.assertLess(close_wait, ready)
+        self.assertLess(ad_closed, ready)
         first_reward_dismiss_after_ready = next(
             index
             for index, event in enumerate(events[ready + 1 :], start=ready + 1)
             if event == ("click", *zombie_click.scale_point(zombie_click.ACTIONS["reward_dismiss"], bounds))
         )
         self.assertLess(ready, first_reward_dismiss_after_ready)
-        self.assertEqual(click.call_count, 7)
+        self.assertEqual(click.call_count, 9)
 
     def test_patrol_ad_readiness_failure_stops_before_reward_dismiss(self) -> None:
         args = zombie_click.build_parser().parse_args(
@@ -1454,6 +1492,19 @@ class FocusEligibilityTests(unittest.TestCase):
                     self.game_snapshot("向僵尸开炮"),
                 ],
             ),
+            patch.object(zombie_click.time, "monotonic", side_effect=[0.0, 0.2]),
+            patch.object(zombie_click.time, "sleep") as sleep,
+        ):
+            zombie_click.ensure_game_ready_after_ad(bounds, timeout=2.0, interval=0.2)
+
+        sleep.assert_called_once_with(0.2)
+
+    def test_post_ad_readiness_waits_for_calibrated_geometry_to_return(self) -> None:
+        bounds = zombie_click.Bounds("WeChat", "com.tencent.xinWeChat", 2, 33, 508, 949)
+        restored = self.game_snapshot("向僵尸开炮")
+        shifted = dict(restored, x=1)
+        with (
+            patch.object(zombie_click, "front_window_snapshot", side_effect=[shifted, restored]),
             patch.object(zombie_click.time, "monotonic", side_effect=[0.0, 0.2]),
             patch.object(zombie_click.time, "sleep") as sleep,
         ):
@@ -1559,7 +1610,7 @@ class FocusEligibilityTests(unittest.TestCase):
             self.assertEqual(zombie_click.command_calendar_claim(args), 0)
 
         point = lambda name: zombie_click.scale_point(zombie_click.ACTIONS[name], bounds)
-        self.assertEqual(clicks, [point("calendar_top"), point("calendar_gift"), point("reward_dismiss"), point("calendar_close")])
+        self.assertEqual(clicks, [point("calendar_top"), point("calendar_gift"), point("reward_reveal"), point("reward_dismiss"), point("calendar_close")])
 
     def test_welfare_claim_drags_menu_then_clicks_free_popup_and_back(self) -> None:
         args = zombie_click.build_parser().parse_args(["welfare-claim"])
@@ -1586,7 +1637,7 @@ class FocusEligibilityTests(unittest.TestCase):
         )
         self.assertEqual(
             clicks,
-            [point("welfare_entry"), point("welfare_reward_popup_dismiss"), point("back_bottom_left")],
+            [point("welfare_entry"), point("reward_reveal"), point("welfare_reward_popup_dismiss"), point("back_bottom_left")],
         )
 
     def test_daily_rewards_runs_all_phases_in_order_with_shared_bounds(self) -> None:
@@ -1658,6 +1709,11 @@ class FocusEligibilityTests(unittest.TestCase):
             ),
             patch.object(
                 zombie_click,
+                "command_home_elite",
+                side_effect=lambda phase_args: phases.append(("home_elite", phase_args.mock_bounds)),
+            ),
+            patch.object(
+                zombie_click,
                 "command_legion_daily_rewards",
                 side_effect=lambda phase_args: phases.append(("legion", phase_args.mock_bounds)),
             ),
@@ -1684,7 +1740,7 @@ class FocusEligibilityTests(unittest.TestCase):
             [
                 ("patrol", bounds), ("lucky_star", bounds), ("auction_king", bounds), ("mechanical_shock", bounds), ("armed_descent", bounds),
                 ("mimic_card_library", bounds), ("battle_pass", bounds), ("calendar", bounds), ("welfare", bounds),
-                ("mail", bounds), ("legion", bounds), ("journey", bounds),
+                ("mail", bounds), ("home_elite", bounds), ("legion", bounds), ("journey", bounds),
                 ("base", bounds), ("shop", bounds),
             ],
         )
