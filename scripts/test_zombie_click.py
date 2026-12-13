@@ -1,13 +1,14 @@
 import io
 import argparse
 import importlib.util
+import json
 import os
 import pathlib
 import subprocess
 import sys
 import tempfile
 import unittest
-from contextlib import redirect_stdout
+from contextlib import redirect_stdout, ExitStack
 from unittest.mock import Mock, call, patch
 
 from scripts import zombie_actions
@@ -305,14 +306,14 @@ class ArmedDescentTests(unittest.TestCase):
         )
         phases = []
         handlers = (
-            ("command_patrol_full_from_home", "patrol"), ("command_mechanical_shock", "mechanical_shock"),
+            ("command_patrol_full_from_home", "patrol"), ("command_auction_king", "auction_king"), ("command_mechanical_shock", "mechanical_shock"),
             ("command_battle_pass_daily", "battle_pass"),
             ("command_armed_descent", "armed_descent"),
             ("command_mimic_card_library", "mimic_card_library"),
             ("command_calendar_claim", "calendar"), ("command_welfare_claim", "welfare"),
             ("command_mail_claim", "mail"), ("command_legion_daily_rewards", "legion"),
             ("command_journey_daily_rewards", "journey"), ("command_base_training_hall", "base"),
-            ("command_shop_training_hall", "shop"),
+            ("command_shop_training_hall", "shop"), ("command_character_synthesize", "character"),
         )
         patches = [patch.object(zombie_click, name, side_effect=lambda _, value=value: phases.append(value)) for name, value in handlers]
         for item in patches:
@@ -323,8 +324,8 @@ class ArmedDescentTests(unittest.TestCase):
             for item in reversed(patches):
                 item.stop()
         self.assertEqual(
-            phases[:6],
-            ["patrol", "mechanical_shock", "armed_descent", "mimic_card_library", "battle_pass", "calendar"],
+            phases[:7],
+            ["patrol", "auction_king", "mechanical_shock", "armed_descent", "mimic_card_library", "battle_pass", "calendar"],
         )
 
 
@@ -335,14 +336,18 @@ class BaseTrainingHallTests(unittest.TestCase):
         self.assertIs(zombie_click._base.scroll_to_bottom, original)
 
     def test_scroll_helper_emits_a_coregraphics_scroll_event(self) -> None:
-        self.assertIn("CGEventCreateScrollWheelEvent", zombie_click.CGCLICK_SOURCE)
-        self.assertIn('strcmp(argv[1], "scroll")', zombie_click.CGCLICK_SOURCE)
-        self.assertIn("zombie_cgclick scroll x y lines", zombie_click.CGCLICK_SOURCE)
+        source = pathlib.Path(zombie_click._common.background_input.NATIVE_SOURCE_PATH).read_text()
+        self.assertIn("CGEventCreateScrollWheelEvent", source)
+        self.assertIn("NSEventTypeMouseMoved", source)
+        # 共享定向入口会在真正post前刷新时间戳；其实际效果由原生时间戳回归验证。
+        self.assertIn("PostFreshEventToPid(pid, moved)", source)
+        self.assertIn("PostFreshEventToPid(pid, event)", source)
 
     def test_scroll_helper_emits_a_drag_gesture_for_canvas_lists(self) -> None:
-        self.assertIn("kCGEventLeftMouseDragged", zombie_click.CGCLICK_SOURCE)
-        self.assertIn('strcmp(argv[1], "drag")', zombie_click.CGCLICK_SOURCE)
-        self.assertIn("step <= 12", zombie_click.CGCLICK_SOURCE)
+        source = pathlib.Path(zombie_click._common.background_input.NATIVE_SOURCE_PATH).read_text()
+        self.assertIn("NSEventTypeLeftMouseDragged", source)
+        self.assertIn("step <= 12", source)
+        self.assertIn("usleep(80000)", source)
 
     def test_base_training_hall_parser_defaults_to_five_battle_sweeps(self) -> None:
         args = zombie_click.build_parser().parse_args(["base-training-hall"])
@@ -684,6 +689,15 @@ class FocusEligibilityTests(unittest.TestCase):
             "height": height,
         }
 
+    @staticmethod
+    def target(bounds=None):
+        bounds = bounds or zombie_click.Bounds("WeChat", "com.tencent.xinWeChat", 2, 33, 508, 949)
+        return zombie_click.GameWindowTarget(
+            pid=420, bundle_id=bounds.bundle_id, title="向僵尸开炮", window_id=812,
+            bounds=bounds, minimized=False, onscreen=False, cg_matches=1,
+            ax_sources=("focused_window",),
+        )
+
     def test_non_operating_commands_do_not_focus(self) -> None:
         for command in ("list", "state", "self-test", "dry-run"):
             with self.subTest(command=command):
@@ -694,11 +708,14 @@ class FocusEligibilityTests(unittest.TestCase):
             with self.subTest(command=command):
                 self.assertTrue(zombie_click.command_requires_focus(command))
 
-    def test_main_focuses_before_dispatching_an_operating_command(self) -> None:
+    def test_main_binds_background_target_before_dispatching_an_operating_command(self) -> None:
         events: list[str] = []
 
-        def record_focus() -> None:
-            events.append("focus")
+        def record_session() -> None:
+            events.append("session")
+
+        def record_target(*, fit: bool = False) -> None:
+            events.append("target")
 
         def record_dispatch(args: object) -> int:
             events.append("dispatch")
@@ -707,16 +724,54 @@ class FocusEligibilityTests(unittest.TestCase):
         with (
             patch.object(
                 zombie_click,
-                "focus_game_window_at_start",
-                side_effect=record_focus,
-            ) as focus,
+                "start_input_session", side_effect=record_session,
+            ) as start_session,
+            patch.object(zombie_click, "prepare_input_target", side_effect=record_target) as prepare_target,
+            patch.object(zombie_click, "end_input_session") as end_session,
             patch.object(zombie_click, "command_click", side_effect=record_dispatch) as command_click,
         ):
             self.assertEqual(zombie_click.main(["click", "patrol_truck"]), 0)
 
-        focus.assert_called_once_with()
+        start_session.assert_called_once_with()
+        prepare_target.assert_called_once_with(fit=False)
+        end_session.assert_called_once_with()
         command_click.assert_called_once()
-        self.assertEqual(events, ["focus", "dispatch"])
+        self.assertEqual(events, ["session", "target", "dispatch"])
+
+    def test_fit_window_cli_performs_explicit_background_fit_at_start(self) -> None:
+        with (
+            patch.object(zombie_click, "start_input_session"),
+            patch.object(zombie_click, "prepare_input_target") as prepare,
+            patch.object(zombie_click, "end_input_session"),
+            patch.object(zombie_click, "command_fit_window", return_value=0),
+        ):
+            self.assertEqual(zombie_click.main(["fit-window"]), 0)
+        prepare.assert_called_once_with(fit=True)
+
+    def test_bounds_command_uses_one_background_prepare_for_requested_fit(self) -> None:
+        args = zombie_click.build_parser().parse_args(["--json", "bounds", "--fit"])
+        bounds = zombie_click.Bounds("WeChat", "com.tencent.xinWeChat", 2, 33, 508, 949)
+        with (
+            patch.object(zombie_click, "prepare_command_bounds", return_value=bounds) as prepare,
+            patch.object(zombie_click, "fit_game_window") as fit,
+        ):
+            self.assertEqual(zombie_click.command_bounds(args), 0)
+        prepare.assert_called_once_with(args)
+        fit.assert_not_called()
+
+    def test_state_command_reports_missing_game_as_not_ready_without_dividing_by_zero(self) -> None:
+        output = io.StringIO()
+        with (
+            patch.object(zombie_click, "game_window_snapshot", return_value={
+                "app": "", "bundle": "", "title": "", "x": 0, "y": 0,
+                "width": 0, "height": 0, "target_error": "no unique window",
+            }),
+            redirect_stdout(output),
+        ):
+            self.assertEqual(zombie_click.command_state(argparse.Namespace(json=True)), 0)
+        snapshot = json.loads(output.getvalue())
+        self.assertEqual(snapshot["status"], "not_ready")
+        self.assertIsNone(snapshot["aspect"])
 
     def test_main_does_not_focus_before_dispatching_an_exempt_command(self) -> None:
         with patch.object(zombie_click, "focus_game_window_at_start") as focus:
@@ -757,7 +812,7 @@ class FocusEligibilityTests(unittest.TestCase):
         focus.assert_not_called()
 
     def test_auto_backend_uses_cgclick(self) -> None:
-        self.assertEqual(zombie_click.click_backend_candidates("auto"), ("cgclick",))
+        self.assertEqual(zombie_click.click_backend_candidates("auto"), ("background",))
 
     def test_legion_daily_cut_modal_close_uses_the_verified_popup_close_point(self) -> None:
         self.assertEqual(zombie_click.ACTIONS["legion_modal_close"].x, 425)
@@ -862,7 +917,7 @@ class FocusEligibilityTests(unittest.TestCase):
         self.assertEqual(zombie_click.ACTIONS["journey_purifier_recruit"].x, 254)
         self.assertEqual(zombie_click.ACTIONS["journey_purifier_recruit"].y, 716)
 
-    def test_journey_daily_rewards_runs_resources_then_purifier(self) -> None:
+    def test_journey_daily_rewards_runs_resources_purifier_then_library(self) -> None:
         args = zombie_click.build_parser().parse_args(["journey-resource-claim"])
         calls: list[str] = []
         with (
@@ -888,10 +943,11 @@ class FocusEligibilityTests(unittest.TestCase):
         reward.assert_not_called()
         dismiss.assert_not_called()
 
-    def test_cgclick_emits_a_complete_tap_sequence(self) -> None:
-        self.assertIn("kCGEventMouseMoved", zombie_click.CGCLICK_SOURCE)
-        self.assertIn("kCGMouseEventClickState", zombie_click.CGCLICK_SOURCE)
-        self.assertIn("usleep(80000)", zombie_click.CGCLICK_SOURCE)
+    def test_production_helper_routes_input_to_target_pid(self) -> None:
+        source = pathlib.Path(zombie_click._common.background_input.NATIVE_SOURCE_PATH).read_text()
+        self.assertIn("CGEventPostToPid", source)
+        self.assertIn("CGEventSetWindowLocation", source)
+        self.assertNotIn("kCGHIDEventTap", source)
 
     def test_legion_sweep_confirmation_uses_the_verified_confirm_and_cancel_points(self) -> None:
         self.assertEqual((zombie_click.ACTIONS["legion_sweep_cancel"].x, zombie_click.ACTIONS["legion_sweep_cancel"].y), (187, 579))
@@ -899,125 +955,95 @@ class FocusEligibilityTests(unittest.TestCase):
         self.assertEqual((zombie_click.ACTIONS["legion_reward_popup_dismiss"].x, zombie_click.ACTIONS["legion_reward_popup_dismiss"].y), (250, 600))
 
     def test_quartz_emits_the_complete_tap_sequence(self) -> None:
-        quartz = Mock(
-            kCGEventSourceStateHIDSystemState="source-state",
-            kCGEventMouseMoved="move",
-            kCGEventLeftMouseDown="down",
-            kCGEventLeftMouseUp="up",
-            kCGMouseButtonLeft="left",
-            kCGMouseEventClickState="click-state",
-            kCGHIDEventTap="hid-tap",
-        )
-        quartz.CGEventCreateMouseEvent.side_effect = ["move-event", "down-event", "up-event"]
-        with patch.dict(sys.modules, {"Quartz": quartz}), patch.object(zombie_click.time, "sleep") as sleep:
-            self.assertTrue(zombie_click.click_quartz(10, 20))
-
-        self.assertEqual(quartz.CGEventPost.call_args_list[0].args, ("hid-tap", "move-event"))
-        self.assertEqual(quartz.CGEventPost.call_args_list[1].args, ("hid-tap", "down-event"))
-        self.assertEqual(quartz.CGEventPost.call_args_list[2].args, ("hid-tap", "up-event"))
-        self.assertEqual(sleep.call_args.args, (zombie_click.CLICK_HOLD_SECONDS,))
+        with self.assertRaisesRegex(zombie_click.ClickDeliveryError, "停用"):
+            zombie_click.click_quartz(10, 20)
 
     def test_cliclick_emits_the_complete_tap_sequence(self) -> None:
-        with (
-            patch.object(zombie_click.shutil, "which", return_value="/usr/local/bin/cliclick"),
-            patch.object(zombie_click.subprocess, "run") as run,
-        ):
-            self.assertTrue(zombie_click.click_cliclick(10, 20))
-
-        self.assertEqual(
-            run.call_args.args[0],
-            ["/usr/local/bin/cliclick", "m:10,20", "dd:10,20", "w:80", "du:10,20"],
-        )
+        with self.assertRaisesRegex(zombie_click.ClickDeliveryError, "停用"):
+            zombie_click.click_cliclick(10, 20)
 
     def test_system_events_backend_uses_the_complete_cgclick_tap(self) -> None:
-        with patch.object(zombie_click, "click_cgclick_bin", return_value=True) as click:
-            self.assertTrue(zombie_click.click_system_events(10, 20))
-
-        click.assert_called_once_with(10, 20)
+        with self.assertRaisesRegex(zombie_click.ClickDeliveryError, "停用"):
+            zombie_click.click_system_events(10, 20)
 
     def test_window_focus_osascript_times_out_instead_of_hanging(self) -> None:
-        with patch.object(
-            zombie_click.subprocess,
-            "run",
-            side_effect=subprocess.TimeoutExpired(["osascript"], 8.0),
-        ):
-            with self.assertRaisesRegex(zombie_click.ClickError, "window-focus osascript timed out"):
-                zombie_click.run_osascript('tell application "System Events" to return "ok"')
+        target = self.target()
+        with patch.object(zombie_click, "prepare_input_target", return_value=target) as discover:
+            self.assertEqual(zombie_click.focus_game_window_at_start(), target.bounds)
+            zombie_click.focus_game_window(target.bounds)
+        self.assertEqual(discover.call_count, 2)
 
     def test_auto_does_not_try_system_events_after_cgclick_failure(self) -> None:
         bounds = zombie_click.Bounds("WeChat", "com.tencent.xinWeChat", 2, 33, 508, 949)
+        target = self.target(bounds)
+        zombie_click.start_input_session()
+        zombie_click.bind_input_session_target(target)
         with (
-            patch.object(zombie_click, "focus_game_window"),
-            patch.object(zombie_click, "ensure_unchanged_game_window"),
+            patch.object(zombie_click._common, "input_preflight", return_value=("target_checked", 0.1, "test")),
             patch.object(zombie_click, "wait_after_click"),
-            patch.object(
-                zombie_click,
-                "try_click_backend",
-                return_value=(False, "unavailable"),
-            ) as attempt,
+            patch.object(zombie_click._common, "_post_background_click", side_effect=zombie_click.ClickOutcomeUnknown("unknown dispatch; no retry")) as attempt,
+            patch.object(zombie_click, "try_click_backend") as fallback,
         ):
-            with self.assertRaisesRegex(zombie_click.ClickError, "cgclick: unavailable"):
-                zombie_click.perform_click(10, 20, "auto", bounds)
-
-        self.assertEqual(
-            [call.args[0] for call in attempt.call_args_list],
-            ["cgclick", "cgclick"],
-        )
+            try:
+                with self.assertRaisesRegex(zombie_click.ClickDeliveryError, "no retry"):
+                    zombie_click.perform_click(10, 20, "auto", bounds)
+            finally:
+                zombie_click.end_input_session()
+        attempt.assert_called_once_with(target, 10, 20)
+        fallback.assert_not_called()
 
     def test_perform_click_retries_one_delivery_failure_after_revalidating(self) -> None:
         bounds = zombie_click.Bounds("WeChat", "com.tencent.xinWeChat", 2, 33, 508, 949)
+        target = self.target(bounds)
+        zombie_click.start_input_session()
+        zombie_click.bind_input_session_target(target)
         with (
-            patch.object(zombie_click, "focus_game_window") as focus,
-            patch.object(zombie_click, "ensure_unchanged_game_window") as verify,
-            patch.object(
-                zombie_click,
-                "try_click_backend",
-                side_effect=[(False, "unavailable"), (True, "")],
-            ) as dispatch,
+            patch.object(zombie_click._common, "input_preflight", return_value=("target_checked", 0.1, "test")),
+            patch.object(zombie_click._common, "_post_background_click", side_effect=zombie_click.ClickOutcomeUnknown("unknown; no retry")) as dispatch,
             patch.object(zombie_click, "wait_after_click"),
         ):
-            self.assertEqual(zombie_click.perform_click(10, 20, "cgclick", bounds), "cgclick")
-
-        self.assertEqual(dispatch.call_count, 2)
-        self.assertEqual(focus.call_count, 2)
-        self.assertEqual(verify.call_count, 2)
+            try:
+                with self.assertRaises(zombie_click.ClickOutcomeUnknown):
+                    zombie_click.perform_click(10, 20, "cgclick", bounds)
+            finally:
+                zombie_click.end_input_session()
+        dispatch.assert_called_once_with(target, 10, 20)
 
     def test_retry_refocuses_and_revalidates_before_its_second_dispatch(self) -> None:
         bounds = zombie_click.Bounds("WeChat", "com.tencent.xinWeChat", 2, 33, 508, 949)
-        events: list[str] = []
+        target = self.target(bounds)
+        zombie_click.start_input_session()
+        zombie_click.bind_input_session_target(target)
         with (
-            patch.object(
-                zombie_click,
-                "focus_game_window",
-                side_effect=lambda _: events.append("focus"),
-            ),
-            patch.object(
-                zombie_click,
-                "ensure_unchanged_game_window",
-                side_effect=lambda _: events.append("verify"),
-            ),
-            patch.object(
-                zombie_click,
-                "try_click_backend",
-                side_effect=[(False, "unavailable"), (True, "")],
-            ),
+            patch.object(zombie_click._common, "input_preflight", return_value=("target_checked", 0.1, "test")),
+            patch.object(zombie_click._common, "_post_background_click", side_effect=zombie_click.ClickOutcomeUnknown("unknown; no retry")) as dispatch,
             patch.object(zombie_click, "wait_after_click"),
+            patch.object(zombie_click, "focus_game_window") as focus,
         ):
-            zombie_click.perform_click(10, 20, "cgclick", bounds)
-
-        self.assertEqual(events, ["focus", "verify", "focus", "verify"])
+            try:
+                with self.assertRaises(zombie_click.ClickOutcomeUnknown):
+                    zombie_click.perform_click(10, 20, "cgclick", bounds)
+            finally:
+                zombie_click.end_input_session()
+        dispatch.assert_called_once_with(target, 10, 20)
+        focus.assert_not_called()
 
     def test_perform_click_does_not_repeat_a_successful_dispatch(self) -> None:
         bounds = zombie_click.Bounds("WeChat", "com.tencent.xinWeChat", 2, 33, 508, 949)
+        target = self.target(bounds)
+        zombie_click.start_input_session()
+        zombie_click.bind_input_session_target(target)
         with (
-            patch.object(zombie_click, "focus_game_window"),
-            patch.object(zombie_click, "ensure_unchanged_game_window"),
-            patch.object(zombie_click, "try_click_backend", return_value=(True, "")) as dispatch,
+            patch.object(zombie_click._common, "input_preflight", return_value=("target_checked", 0.1, "test")),
+            patch.object(zombie_click._common, "_post_background_click", return_value={"click_post_called": True}) as dispatch,
             patch.object(zombie_click, "wait_after_click"),
         ):
-            zombie_click.perform_click(10, 20, "cgclick", bounds)
+            try:
+                zombie_click.perform_click(10, 20, "cgclick", bounds)
+            finally:
+                zombie_click.end_input_session()
 
-        dispatch.assert_called_once_with("cgclick", 10, 20)
+        dispatch.assert_called_once_with(target, 10, 20)
 
 
     def test_json_output_remains_unprefixed_for_machine_parsing(self) -> None:
@@ -1172,18 +1198,19 @@ class FocusEligibilityTests(unittest.TestCase):
 
         def deliver(_backend, x, y):
             events.append(("click", x, y))
-            return True, ""
+            return {"click_post_called": True}
 
         with (
             patch.object(common, "input_preflight", return_value=("session", 0, "")),
-            patch.object(common, "try_click_backend", side_effect=deliver),
+            patch.object(common, "_input_session", Mock(target=self.target(bounds))),
+            patch.object(common, "_post_background_click", side_effect=deliver),
             patch.object(common, "_wait", side_effect=lambda seconds: events.append(("wait", seconds))),
         ):
             common.run_reward_claim_cycle(
                 claim_point=(340, 500),
                 dismiss_point=(252, 853),
                 bounds=bounds,
-                backend_name="cgclick",
+                backend_name="background",
             )
 
         self.assertEqual(events, [
@@ -1194,38 +1221,32 @@ class FocusEligibilityTests(unittest.TestCase):
 
     def test_each_real_click_refocuses_before_verifying_and_dispatching(self) -> None:
         bounds = zombie_click.Bounds("WeChat", "com.tencent.xinWeChat", 2, 33, 508, 949)
-        events: list[str] = []
+        target = self.target(bounds)
+        zombie_click.start_input_session()
+        zombie_click.bind_input_session_target(target)
         with (
-            patch.object(
-                zombie_click,
-                "focus_game_window",
-                side_effect=lambda _: events.append("focus"),
-            ),
-            patch.object(
-                zombie_click,
-                "ensure_unchanged_game_window",
-                side_effect=lambda _: events.append("verify"),
-            ),
-            patch.object(
-                zombie_click,
-                "try_click_backend",
-                side_effect=lambda *_: (events.append("click"), (True, ""))[1],
-            ),
+            patch.object(zombie_click._common, "input_preflight", return_value=("target_checked", 0.1, "test")),
+            patch.object(zombie_click._common, "_post_background_click", return_value={"click_post_called": True}) as dispatch,
+            patch.object(zombie_click, "focus_game_window") as focus,
             patch.object(zombie_click, "wait_after_click"),
         ):
-            zombie_click.perform_click(10, 20, "cgclick", bounds)
-
-        self.assertEqual(events, ["focus", "verify", "click"])
+            try:
+                zombie_click.perform_click(10, 20, "cgclick", bounds)
+            finally:
+                zombie_click.end_input_session()
+        dispatch.assert_called_once_with(target, 10, 20)
+        focus.assert_not_called()
 
     def test_session_reuses_a_verified_window_for_three_safe_clicks_then_audits(self) -> None:
         bounds = zombie_click.Bounds("WeChat", "com.tencent.xinWeChat", 2, 33, 508, 949)
+        target = self.target(bounds)
         zombie_click.start_input_session()
-        zombie_click.bind_input_session(bounds)
+        zombie_click.bind_input_session_target(target)
         try:
             with (
                 patch.object(zombie_click, "focus_game_window") as focus,
-                patch.object(zombie_click, "ensure_unchanged_game_window") as verify,
-                patch.object(zombie_click, "try_click_backend", return_value=(True, "")),
+                patch.object(zombie_click._common, "input_preflight", return_value=("target_checked", 0.1, "test")),
+                patch.object(zombie_click._common, "_post_background_click", return_value={"click_post_called": True}) as dispatch,
                 patch.object(zombie_click, "wait_after_click"),
             ):
                 for _ in range(3):
@@ -1235,18 +1256,20 @@ class FocusEligibilityTests(unittest.TestCase):
             zombie_click.end_input_session()
 
         focus.assert_not_called()
-        verify.assert_called_once_with(bounds)
+        self.assertEqual(dispatch.call_count, 4)
 
 
     def test_input_session_logs_lifecycle_and_bound_identity(self) -> None:
         bounds = zombie_click.Bounds("WeChat", "com.tencent.xinWeChat", 2, 33, 508, 949)
+        target = self.target(bounds)
         output = io.StringIO()
         with redirect_stdout(output):
             zombie_click.start_input_session()
-            zombie_click.bind_input_session(bounds)
+            zombie_click.bind_input_session_target(target)
             try:
                 with (
-                    patch.object(zombie_click, "try_click_backend", return_value=(True, "")),
+                    patch.object(zombie_click._common, "input_preflight", return_value=("target_checked", 0.1, "test")),
+                    patch.object(zombie_click._common, "_post_background_click", return_value={"click_post_called": True}),
                     patch.object(zombie_click, "wait_after_click"),
                 ):
                     zombie_click.perform_click(10, 20, "cgclick", bounds)
@@ -1257,7 +1280,7 @@ class FocusEligibilityTests(unittest.TestCase):
         session_id = str(os.getpid())
         self.assertIn(f"input-session: start id={session_id}", log)
         self.assertIn(
-            f"input-session: bind id={session_id} bounds=(WeChat,com.tencent.xinWeChat,2,33,508,949)",
+            f"input-session: bind-target id={session_id} pid={target.pid} window={target.window_id}",
             log,
         )
         self.assertIn(f"input-session: end id={session_id}", log)
@@ -1353,8 +1376,7 @@ class FocusEligibilityTests(unittest.TestCase):
         self.assertIs(shop.call_args.args[0].mock_bounds, bounds)
 
     def test_cgclick_cache_paths_are_stable(self) -> None:
-        self.assertEqual(zombie_click.CGCLICK_BIN_PATH.parent, zombie_click.CGCLICK_CACHE_DIR)
-        self.assertEqual(zombie_click.CGCLICK_BIN_PATH.name, "zombie_cgclick")
+        self.assertEqual(zombie_click._common.background_input.NATIVE_BINARY_PATH.name, "zombie_background_input")
 
     def test_patrol_ad_waits_before_reward_dismiss(self) -> None:
         args = zombie_click.build_parser().parse_args(
@@ -1388,12 +1410,7 @@ class FocusEligibilityTests(unittest.TestCase):
         bounds = zombie_click.Bounds("WeChat", "com.tencent.xinWeChat", 2, 33, 508, 949)
         events: list[object] = []
         with (
-            patch.object(zombie_click, "get_bounds", return_value=bounds),
-            patch.object(
-                zombie_click,
-                "front_window_snapshot",
-                return_value=self.game_snapshot("向僵尸开炮"),
-            ),
+            patch.object(zombie_click, "prepare_command_bounds", return_value=bounds),
             patch.object(
                 zombie_click,
                 "perform_click",
@@ -1455,12 +1472,7 @@ class FocusEligibilityTests(unittest.TestCase):
         bounds = zombie_click.Bounds("WeChat", "com.tencent.xinWeChat", 2, 33, 508, 949)
         clicks: list[tuple[int, int]] = []
         with (
-            patch.object(zombie_click, "get_bounds", return_value=bounds),
-            patch.object(
-                zombie_click,
-                "front_window_snapshot",
-                return_value=self.game_snapshot("向僵尸开炮"),
-            ),
+            patch.object(zombie_click, "prepare_command_bounds", return_value=bounds),
             patch.object(
                 zombie_click,
                 "perform_click",
@@ -1486,11 +1498,8 @@ class FocusEligibilityTests(unittest.TestCase):
         with (
             patch.object(
                 zombie_click,
-                "front_window_snapshot",
-                side_effect=[
-                    self.game_snapshot("广告"),
-                    self.game_snapshot("向僵尸开炮"),
-                ],
+                "ensure_unchanged_game_window",
+                side_effect=[zombie_click.WindowStateError("ad still open"), None],
             ),
             patch.object(zombie_click.time, "monotonic", side_effect=[0.0, 0.2]),
             patch.object(zombie_click.time, "sleep") as sleep,
@@ -1501,95 +1510,57 @@ class FocusEligibilityTests(unittest.TestCase):
 
     def test_post_ad_readiness_waits_for_calibrated_geometry_to_return(self) -> None:
         bounds = zombie_click.Bounds("WeChat", "com.tencent.xinWeChat", 2, 33, 508, 949)
-        restored = self.game_snapshot("向僵尸开炮")
-        shifted = dict(restored, x=1)
+        restored = self.target(bounds)
+        shifted = self.target(zombie_click.Bounds("WeChat", "com.tencent.xinWeChat", 1, 33, 508, 949))
         with (
-            patch.object(zombie_click, "front_window_snapshot", side_effect=[shifted, restored]),
+            patch.object(zombie_click._common, "prepare_input_target", side_effect=[shifted, restored]),
             patch.object(zombie_click.time, "monotonic", side_effect=[0.0, 0.2]),
             patch.object(zombie_click.time, "sleep") as sleep,
         ):
-            zombie_click.ensure_game_ready_after_ad(bounds, timeout=2.0, interval=0.2)
+            zombie_click._common.ensure_game_ready_after_ad(bounds, timeout=2.0, interval=0.2)
 
         sleep.assert_called_once_with(0.2)
 
     def test_post_ad_readiness_raises_typed_error_after_deadline(self) -> None:
         bounds = zombie_click.Bounds("WeChat", "com.tencent.xinWeChat", 2, 33, 508, 949)
         with (
-            patch.object(zombie_click, "front_window_snapshot", return_value=self.game_snapshot("广告")),
+            patch.object(zombie_click._common, "prepare_input_target", side_effect=zombie_click.WindowStateError("广告")),
             patch.object(zombie_click.time, "monotonic", side_effect=[0.0, 2.1]),
             patch.object(zombie_click.time, "sleep"),
         ):
             with self.assertRaises(zombie_click.AdReturnError):
-                zombie_click.ensure_game_ready_after_ad(bounds, timeout=2.0, interval=0.2)
+                zombie_click._common.ensure_game_ready_after_ad(bounds, timeout=2.0, interval=0.2)
 
     def test_focus_raises_and_accepts_the_game_window(self) -> None:
-        with (
-            patch.object(
-                zombie_click,
-                "run_osascript",
-                return_value="WeChat\tcom.tencent.xinWeChat\t2\t33\t508\t949",
-            ) as osascript,
-            patch.object(
-                zombie_click,
-                "front_window_snapshot",
-                return_value=self.game_snapshot("向僵尸开炮"),
-            ),
-        ):
+        target = self.target()
+        with patch.object(zombie_click, "prepare_input_target", return_value=target) as discover:
             self.assertEqual(zombie_click.focus_game_window_at_start().width, 508)
-
-        self.assertIn('perform action "AXRaise"', osascript.call_args.args[0])
-        self.assertIn('attribute "AXMain"', osascript.call_args.args[0])
+        discover.assert_called_once_with()
 
     def test_each_click_focuses_only_the_calibrated_game_window(self) -> None:
         bounds = zombie_click.Bounds("WeChat", "com.tencent.xinWeChat", 2, 33, 508, 949)
-        with (
-            patch.object(
-                zombie_click,
-                "run_osascript",
-                return_value="WeChat\tcom.tencent.xinWeChat\t2\t33\t508\t949",
-            ) as osascript,
-            patch.object(
-                zombie_click,
-                "front_window_snapshot",
-                return_value=self.game_snapshot("向僵尸开炮"),
-            ),
-        ):
+        target = self.target(bounds)
+        with patch.object(zombie_click, "prepare_input_target", return_value=target) as discover:
             zombie_click.focus_game_window(bounds)
-
-        self.assertIn("((item 1 of p) as integer) = 2", osascript.call_args.args[0])
+        discover.assert_called_once_with()
 
     def test_focus_rejects_a_normal_wechat_window(self) -> None:
         with (
             patch.object(
                 zombie_click,
-                "run_osascript",
-                return_value="WeChat\tcom.tencent.xinWeChat\t2\t33\t508\t949",
-            ),
-            patch.object(
-                zombie_click,
-                "front_window_snapshot",
-                return_value=self.game_snapshot("微信"),
-            ),
+                "prepare_input_target",
+                side_effect=zombie_click.WindowStateError("not a unique game window"),
+            ) as discover,
         ):
-            with self.assertRaisesRegex(zombie_click.ClickError, "did not become frontmost"):
+            with self.assertRaisesRegex(zombie_click.ClickError, "unique game window"):
                 zombie_click.focus_game_window_at_start()
+        discover.assert_called_once_with()
 
     def test_focus_accepts_the_game_window_before_a_later_geometry_fit(self) -> None:
-        with (
-            patch.object(
-                zombie_click,
-                "run_osascript",
-                return_value="WeChat\tcom.tencent.xinWeChat\t2\t33\t690\t600",
-            ),
-            patch.object(
-                zombie_click,
-                "front_window_snapshot",
-                return_value=self.game_snapshot("向僵尸开炮", width=690, height=600),
-            ),
-        ):
-            bounds = zombie_click.focus_game_window_at_start()
-
-        self.assertEqual((bounds.width, bounds.height), (690, 600))
+        bounds = zombie_click.Bounds("WeChat", "com.tencent.xinWeChat", 2, 33, 690, 600)
+        target = self.target(bounds)
+        with patch.object(zombie_click, "prepare_input_target", return_value=target):
+            self.assertEqual(zombie_click.focus_game_window_at_start(), bounds)
 
     def test_daily_rewards_command_handler_is_available(self) -> None:
         self.assertTrue(hasattr(zombie_click, "command_daily_rewards"))
@@ -1623,17 +1594,14 @@ class FocusEligibilityTests(unittest.TestCase):
                 "perform_click",
                 side_effect=lambda x, y, *_: (clicks.append((x, y)), "cgclick")[1],
             ),
-            patch.object(zombie_click, "focus_game_window"),
-            patch.object(zombie_click, "ensure_unchanged_game_window"),
-            patch.object(zombie_click, "drag_cgclick_bin") as drag,
+            patch.object(zombie_click, "perform_drag") as drag,
             patch.object(zombie_click, "sleep_between"),
         ):
             self.assertEqual(zombie_click.command_welfare_claim(args), 0)
 
         point = lambda name: zombie_click.scale_point(zombie_click.ACTIONS[name], bounds)
         drag.assert_called_once_with(
-            *point("welfare_menu_drag_start"),
-            *point("welfare_menu_drag_end"),
+            *point("welfare_menu_drag_start"), *point("welfare_menu_drag_end"), bounds,
         )
         self.assertEqual(
             clicks,
@@ -1660,91 +1628,25 @@ class FocusEligibilityTests(unittest.TestCase):
             mimic_one_click_claim_state="claimed",
         )
         bounds = zombie_click.Bounds("WeChat", "com.tencent.xinWeChat", 2, 33, 508, 949)
-        phases: list[tuple[str, zombie_click.Bounds]] = []
-        with (
-            patch.object(zombie_click, "command_lucky_star", side_effect=lambda args: phases.append(("lucky_star", args.mock_bounds))),
-            patch.object(zombie_click, "command_auction_king", side_effect=lambda args: phases.append(("auction_king", args.mock_bounds))),
-            patch.object(zombie_click, "front_window_snapshot", return_value=self.game_snapshot("向僵尸开炮")),
-            patch.object(zombie_click, "fit_game_window", return_value=bounds),
-            patch.object(zombie_click._daily, "bind_input_session") as bind_session,
-            patch.object(
-                zombie_click,
-                "command_patrol_full_from_home",
-                side_effect=lambda phase_args: phases.append(("patrol", phase_args.mock_bounds)),
-            ),
-            patch.object(
-                zombie_click,
-                "command_battle_pass_daily",
-                side_effect=lambda phase_args: phases.append(("battle_pass", phase_args.mock_bounds)),
-            ),
-            patch.object(
-                zombie_click,
-                "command_mechanical_shock",
-                side_effect=lambda phase_args: phases.append(("mechanical_shock", phase_args.mock_bounds)),
-            ),
-            patch.object(
-                zombie_click,
-                "command_armed_descent",
-                side_effect=lambda phase_args: phases.append(("armed_descent", phase_args.mock_bounds)),
-            ),
-            patch.object(
-                zombie_click,
-                "command_mimic_card_library",
-                side_effect=lambda phase_args: phases.append(("mimic_card_library", phase_args.mock_bounds)),
-            ),
-            patch.object(
-                zombie_click,
-                "command_calendar_claim",
-                side_effect=lambda phase_args: phases.append(("calendar", phase_args.mock_bounds)),
-            ),
-            patch.object(
-                zombie_click,
-                "command_welfare_claim",
-                side_effect=lambda phase_args: phases.append(("welfare", phase_args.mock_bounds)),
-            ),
-            patch.object(
-                zombie_click,
-                "command_mail_claim",
-                side_effect=lambda phase_args: phases.append(("mail", phase_args.mock_bounds)),
-            ),
-            patch.object(
-                zombie_click,
-                "command_home_elite",
-                side_effect=lambda phase_args: phases.append(("home_elite", phase_args.mock_bounds)),
-            ),
-            patch.object(
-                zombie_click,
-                "command_legion_daily_rewards",
-                side_effect=lambda phase_args: phases.append(("legion", phase_args.mock_bounds)),
-            ),
-            patch.object(
-                zombie_click,
-                "command_journey_daily_rewards",
-                side_effect=lambda phase_args: phases.append(("journey", phase_args.mock_bounds)),
-            ),
-            patch.object(
-                zombie_click,
-                "command_base_training_hall",
-                side_effect=lambda phase_args: phases.append(("base", phase_args.mock_bounds)),
-            ),
-            patch.object(
-                zombie_click,
-                "command_shop_training_hall",
-                side_effect=lambda phase_args: phases.append(("shop", phase_args.mock_bounds)),
-            ),
-        ):
+        expected = [
+            ("patrol", "command_patrol_full_from_home"), ("lucky_star", "command_lucky_star"),
+            ("auction_king", "command_auction_king"),
+            ("mechanical_shock", "command_mechanical_shock"), ("armed_descent", "command_armed_descent"),
+            ("mimic_card_library", "command_mimic_card_library"), ("battle_pass", "command_battle_pass_daily"),
+            ("calendar", "command_calendar_claim"), ("welfare", "command_welfare_claim"),
+            ("mail", "command_mail_claim"), ("home_elite", "command_home_elite"), ("legion", "command_legion_daily_rewards"),
+            ("journey", "command_journey_daily_rewards"), ("base", "command_base_training_hall"),
+            ("shop", "command_shop_training_hall"), ("character", "command_character_synthesize"),
+        ]
+        phases = []
+        with ExitStack() as stack:
+            prepare = stack.enter_context(patch.object(zombie_click, "prepare_command_bounds", return_value=bounds))
+            for phase, handler in expected:
+                stack.enter_context(patch.object(zombie_click, handler, side_effect=lambda a, phase=phase: phases.append((phase, a.mock_bounds))))
             self.assertEqual(zombie_click.command_daily_rewards(args), 0)
 
-        self.assertEqual(
-            phases,
-            [
-                ("patrol", bounds), ("lucky_star", bounds), ("auction_king", bounds), ("mechanical_shock", bounds), ("armed_descent", bounds),
-                ("mimic_card_library", bounds), ("battle_pass", bounds), ("calendar", bounds), ("welfare", bounds),
-                ("mail", bounds), ("home_elite", bounds), ("legion", bounds), ("journey", bounds),
-                ("base", bounds), ("shop", bounds),
-            ],
-        )
-        bind_session.assert_called_once_with(bounds)
+        self.assertEqual(phases, [(phase, bounds) for phase, _ in expected])
+        prepare.assert_called_once_with(args)
 
     def test_daily_rewards_from_step_three_skips_patrol_and_calendar(self) -> None:
         args = zombie_click.build_parser().parse_args(
@@ -1871,6 +1773,25 @@ class FocusEligibilityTests(unittest.TestCase):
         self.assertIn("patrol=completed", printed)
         self.assertIn("calendar=fatal_failure", printed)
         self.assertIn("welfare=skipped", printed)
+
+    def test_unknown_input_stops_daily_without_recovery_and_exits_failed(self) -> None:
+        unknown = zombie_click.ClickOutcomeUnknown("helper result unknown; no retry")
+        with (
+            patch.object(zombie_click, "command_patrol_full_from_home", side_effect=unknown),
+            patch.object(zombie_click, "command_mechanical_shock") as next_phase,
+            patch.object(zombie_click, "command_calendar_claim") as later_phase,
+            patch.object(zombie_click, "recover_phase") as recover,
+            patch("sys.stderr", new_callable=io.StringIO) as stderr,
+        ):
+            result = zombie_click.main([
+                "--mock-bounds", "2,33,508,949", "daily-rewards", "--dry-run",
+            ])
+
+        self.assertEqual(result, 2)
+        self.assertIn("helper result unknown", stderr.getvalue())
+        next_phase.assert_not_called()
+        later_phase.assert_not_called()
+        recover.assert_not_called()
 
     def test_daily_rewards_prints_partial_when_a_phase_recovers(self) -> None:
         args = argparse.Namespace(

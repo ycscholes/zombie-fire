@@ -7,7 +7,8 @@ REPOSITORY_ROOT="$(cd "$DESKTOP_ROOT/.." && pwd)"
 VENV_PYTHON="$DESKTOP_ROOT/.venv/bin/python"
 SIDECAR_DIR="$DESKTOP_ROOT/src-tauri/binaries"
 SIDECAR_RAW="$SIDECAR_DIR/zombie-fire-worker"
-HELPER="$DESKTOP_ROOT/src-tauri/resources/bin/zombie_cgclick"
+HELPER="$DESKTOP_ROOT/src-tauri/resources/bin/zombie_background_input"
+HELPER_SOURCE="$REPOSITORY_ROOT/scripts/zombie_background_input.m"
 
 if [[ "$(uname -s)" != "Darwin" ]]; then
   echo "macOS sidecar 当前只支持在 macOS 主机构建。" >&2
@@ -17,7 +18,7 @@ if [[ ! -x "$VENV_PYTHON" ]]; then
   echo "缺少构建虚拟环境；先运行 python3 -m venv desktop/.venv 并安装 requirements-build.txt。" >&2
   exit 2
 fi
-if [[ ! -x "$HELPER" ]]; then
+if [[ ! -x "$HELPER" || "$HELPER_SOURCE" -nt "$HELPER" ]]; then
   "$VENV_PYTHON" "$DESKTOP_ROOT/scripts/build-helper.py"
 fi
 
@@ -33,9 +34,9 @@ rm -f "$SIDECAR_RAW"
   --specpath "$DESKTOP_ROOT/build/pyinstaller" \
   --paths "$REPOSITORY_ROOT" \
   --collect-submodules scripts.zombie_tasks \
-  --add-data "$HELPER:resources/bin" \
   --add-data "$REPOSITORY_ROOT/data/coordinates.json:data" \
   --add-data "$REPOSITORY_ROOT/data/business_waits.json:data" \
+  --add-binary "$HELPER:resources/bin" \
   "$REPOSITORY_ROOT/scripts/desktop_worker.py"
 
 RUST_HOST="$(rustc -vV | sed -n 's/^host: //p')"

@@ -52,6 +52,7 @@ export const DAILY_PHASE_COMMANDS = {
 };
 
 export const COMMAND_CATEGORY_NAMES = {
+  character: "角色",
   daily: "每日综合",
   patrol: "巡逻",
   rewards: "奖励领取",
@@ -117,6 +118,9 @@ export function migrateSharedCommandArgs(config, commands) {
       shared[key] = preferred ? preferred.value : values[0].value;
     }
   }
+  if (Object.hasOwn(shared, "input.backend") && ["auto", "cgclick", "quartz", "cliclick", "system-events"].includes(shared["input.backend"])) {
+    shared["input.backend"] = "background";
+  }
   for (const command of commands) {
     const values = migrated.command_args[command.id];
     if (!values) continue;
@@ -143,6 +147,10 @@ function argumentValue(config, command, arg) {
   return savedValue;
 }
 
+// 页面确认仅用于本次运行，不沿用上次牌海领取状态。
+export function clearCardSeaConfirmation(config) {
+  delete config.command_args?.$shared?.["battle_pass.card_sea_claim_state"];
+}
 export function getCommandArgumentValue(config, command, arg) {
   return argumentValue(config, command, arg);
 }
@@ -181,7 +189,8 @@ export function buildDailyPhaseArgs(dailyTasks, commands, config) {
   return Object.fromEntries(phases.map((phase) => {
     const command = commandById.get(DAILY_PHASE_COMMANDS[phase]);
     const excluded = new Set(["from_task"]);
-    // 每日任务复用单条命令的保存值和默认值。
+    // 每日任务复用单条命令的保存值和默认值；牌海确认未显式选择时不转发。
+    if (phase === "battle_pass" && !Object.hasOwn(config.command_args?.$shared ?? {}, "battle_pass.card_sea_claim_state")) excluded.add("card_sea_claim_state");
     return [phase, command ? commandArgumentTokens(command, config, excluded) : []];
   }));
 }
@@ -189,12 +198,12 @@ export function buildDailyPhaseArgs(dailyTasks, commands, config) {
 export function shouldRenderPermissionNotice(permissions, error = null) {
   error = error ?? permissions?.error ?? null;
   if (permissions?.platform !== "macos" && !error) return false;
-  return !(permissions?.accessibility === "granted" && permissions?.automation === "granted" && !error);
+  return !(permissions?.accessibility === "granted" && !error);
 }
 
 export function shouldExpandPermissionNotice(permissions, error = null) {
   error = error ?? permissions?.error ?? null;
-  return !(permissions?.accessibility === "granted" && permissions?.automation === "not_checked" && !error);
+  return !(permissions?.accessibility === "granted" && !error);
 }
 
 export function visibleCommands(source) {

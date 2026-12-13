@@ -1,0 +1,11 @@
+# 2026-11-04 入口位置与桌面配置传递同步
+
+变更前备份/tmp/zombie-entry-config-before-20261104，仅worktree写入。同步armed/mimic/mechanical_shock原业务模块的首页位置换算和等待配置读取；不改变本次确认gate，机械震荡enabled=false仍先跳过。机械震荡机甲械斗奖励关闭点沿用原目录最新专用动作。CLI增加三个位置参数及完整日常位置参数，worker使用共享key和显式值优先规则传递，桌面标签为中文。
+
+Tauri DataPaths增加coordinates/business_waits文件，在应用用户目录缺失时才写默认值，已有内容不覆盖；启动worker传入ZOMBIE_COORDINATES_FILE/ZOMBIE_BUSINESS_WAITS_FILE。后台helper路径、ZOMBIE_BACKGROUND_INPUT_BIN、仅辅助功能授权和无全局输入回退保持原样，没有复制旧System Events授权路径。
+
+新增/同步入口位置测试覆盖上/下布局、共享拖动调用、参数默认值/choices/shared_key、显式位置预演。原目录测试依赖武装默认假设，当前worktree保留安全gate，因此测试明确提供checked/claimed/0再验证位置，不更改生产默认gate。
+
+全量310 Python测试通过；9项UI模型测试及Vite构建通过。Rust debug测试遇到旧缓存记录的原目录tauri权限路径不存在，未改原目录或权限；改用已有release构建树执行cargo test --release --lib，17项全部通过，包括两个配置只创建一次且保留修改的测试。没有把失败的debug测试记为通过。
+
+这不表示所有业务等待均已配置化：其他任务模块仍待差异复核；牌海列阵原业务步骤仍待同步。首页位置准备依赖共享后台拖动，实机拖动仍在TODO，不把其成功当作位置测试已证明。未启动新.app、未安装、未替换现有助手，当前完整.app仍为上一阶段产物。

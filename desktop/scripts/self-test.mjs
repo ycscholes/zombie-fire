@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { isAbsolute, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { groupTasksByRoute } from "../src/task-view-model.js";
@@ -32,6 +34,31 @@ function collectCatalog() {
       }
     });
   });
+}
+
+async function checkBundledBackgroundInput() {
+  const cwd = await mkdtemp(join(tmpdir(), "zombie-background-input-"));
+  const env = { ...process.env };
+  delete env.ZOMBIE_CGCLICK_BIN;
+  delete env.ZOMBIE_BACKGROUND_INPUT_BIN;
+  try {
+    return await new Promise((resolve, reject) => {
+      const child = spawn(workerPath, ["input-check"], { cwd, env, stdio: ["ignore", "pipe", "pipe"] });
+      let stdout = "";
+      let stderr = "";
+      child.stdout.setEncoding("utf8").on("data", (chunk) => { stdout += chunk; });
+      child.stderr.setEncoding("utf8").on("data", (chunk) => { stderr += chunk; });
+      child.once("error", reject);
+      child.once("close", (code) => {
+        if (code !== 0) reject(new Error(`后台 helper 冻结包检查退出码 ${code}：${stderr}`));
+        else {
+          try { resolve(JSON.parse(stdout)); } catch (error) { reject(error); }
+        }
+      });
+    });
+  } finally {
+    await rm(cwd, { recursive: true, force: true });
+  }
 }
 
 function dryRunCalendar() {
@@ -91,12 +118,27 @@ function dryRunCalendar() {
 }
 
 const catalog = await collectCatalog();
+for (const command of catalog.commands) {
+  const backends = command.args.filter((arg) => arg.name === "backend");
+  assert.equal(backends.length, 1, command.id);
+  assert.equal(backends[0].default, "background", command.id);
+  assert.deepEqual(backends[0].choices, ["background"], command.id);
+}
+const nativeCheck = await checkBundledBackgroundInput();
+assert.equal(nativeCheck.capabilities.protocol, "zombie-background-input/v1");
+assert.equal(nativeCheck.capabilities.resource, "zombie_background_input");
+for (const operation of ["inspect", "check-bound", "click-bound", "drag-bound"]) {
+  assert.ok(nativeCheck.capabilities.operations.includes(operation), `打包的后台 helper 缺少 ${operation}`);
+}
+assert.equal(nativeCheck.inspection.mode, "inspect");
+assert.ok(Array.isArray(nativeCheck.inspection.windows));
 assert.ok(catalog.commands.some((command) => command.id === "calendar-claim"));
 assert.ok(catalog.commands.some((command) => command.id === "battle-pass-daily"));
 assert.ok(catalog.commands.some((command) => command.id === "home-elite"));
 assert.ok(catalog.commands.some((command) => command.id === "legion-beast-hunt"));
 assert.equal(catalog.daily_tasks.filter((task) => task.tab === "首页").at(-1)?.id, "home.elite");
-assert.equal(catalog.daily_tasks.filter((task) => task.tab === "军团").at(-1)?.id, "legion.beast_hunt");
+assert.deepEqual(catalog.daily_tasks.filter((task) => task.tab === "军团").slice(-2).map((task) => task.id),
+  ["legion.beast_hunt", "legion.journey_gifts"]);
 assert.deepEqual(
   catalog.daily_tasks.slice(0, 9).map((task) => task.id),
   ["patrol.claim", "patrol.quick_patrol", "patrol.ad_patrol", "lucky.star", "auction.king", "mechanical.shock", "armed.descent", "mimic.card_library", "pass.daily"],
@@ -112,4 +154,4 @@ assert.equal(patrol?.entry_pages?.quick_patrol, "巡逻面板");
 const baseHall = catalog.commands.find((command) => command.id === "base-training-hall");
 assert.equal(baseHall?.entry_pages?.deep_abyss, "训练大厅列表");
 const events = await dryRunCalendar();
-console.log(`Sidecar self-test passed: ${catalog.commands.length} commands, ${catalog.daily_tasks.length} daily tasks, ${events.length} JSONL events.`);
+console.log(`Sidecar self-test passed: ${catalog.commands.length} commands, ${catalog.daily_tasks.length} daily tasks, native helper capabilities/inspect, ${events.length} JSONL events.`);

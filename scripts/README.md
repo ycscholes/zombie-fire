@@ -1,5 +1,13 @@
 # Script layout
 
+研究用真实接收端入口为`zombie_receiver_probe.py`：构建临时自有App，以真实NSSlider和WKWebView比较三种监听方式，仅向同一runner的自有兄弟进程发送。它不操作微信，也不属于业务CLI。复现时`--output-dir`必须是新目录：
+
+```bash
+python3 scripts/zombie_receiver_probe.py --recording docs/evidence/background-input/2026-11-06-live-gesture-copy-armed.json --output-dir /tmp/zombie-real-receiver-new-run
+```
+
+诊断结果分开记录post、窗口/tap接收和实际控件状态；自有程序成功不能替代当前微信的单命令及并发验收。
+
 `zombie_click.py` is the only CLI entry point. `zombie_common.py` owns the
 shared safety boundary and input primitives, while `zombie_actions.py` owns
 the calibrated action registry. Page-specific commands are split into
@@ -75,7 +83,7 @@ Composite commands accept these local task IDs:
 | Command | IDs | Entry page for the selected ID |
 | --- | --- | --- |
 | `patrol-full-from-home` | `claim`, `quick_patrol`, `ad_patrol` | Home for `claim`; patrol panel for the other two |
-| `legion-daily-rewards` | `daily_cut`, `foreign_rewards`, `shop`, `glory_battlefield`, `journey_gifts`, `beast_hunt` | Home for the first two, Legion page for the rest |
+| `legion-daily-rewards` | `daily_cut`, `foreign_rewards`, `shop`, `glory_battlefield`, `beast_hunt`, `journey_gifts` | Home for the first two, Legion page for the rest |
 | `journey-daily-rewards` | `resources`, `purifier` | Home |
 | `base-training-hall` | `cafeteria`, `global_rescue`, `global_expedition`, `deep_abyss`, `terminal_crisis`, `battlefield_contest`, `element_trial`, `play_shop` | Base page for `cafeteria`; training-hall list for the rest. Battlefield Contest and Element Trial auto-scroll to the bottom; `--skip-scroll` requires the list at bottom |
 | `shop-training-hall` | `resource_gold`, `special_pack_gold` | Home for `resource_gold`; special-pack shop page for `special_pack_gold` |
@@ -98,6 +106,15 @@ The daily IDs are `patrol.claim`, `patrol.quick_patrol`, `patrol.ad_patrol`,
 first iteration with the configured count; it cannot resume midway through a
 batch. The play-shop random skill manual is purchased after base materials and
 shares that suffix; it has no independent task ID.
+
+On macOS, live input targets one uniquely identified, open, non-minimized game
+window by process and window ID. The game can be on another Space; the script
+does not activate it or move the global pointer. Missing or ambiguous targets,
+or a missing native capability, stop the task without a foreground-input
+fallback. `--fit` uses Accessibility window position/size controls, then
+rediscovers and binds the target. The event helper uses the private
+`CGEventSetWindowLocation` SPI; macOS changes can remove or alter it, in which
+case the runtime capability check fails closed.
 
 `journey-purifier-recruit` is the standalone free-only purifier task. It clicks
 the current all-evolver 招募 button once without dragging or individually
@@ -127,22 +144,23 @@ the Legion tab. Every item uses the existing maximum-quantity purchase flow.
 
 Computer Use coordinates are window-local coordinates from the game screenshot.
 The `Action` registry uses the same canonical `508x949` window-local space.
-CoreGraphics uses global screen coordinates, so `scale_point()` adds the
-calibrated window origin once:
+The native helper scales that point to the bound game's window-local size; it
+does not add the screen origin or move the global pointer:
 
 ```text
-screen_x = bounds.x + round(action.x * bounds.width / 508)
-screen_y = bounds.y + round(action.y * bounds.height / 949)
+window_x = round(action.x * bounds.width / 508)
+window_y = round(action.y * bounds.height / 949)
 ```
 
-With `bounds=(2,33,508,949)`, Computer Use `(358,513)` therefore becomes
-`Action(358,513)` and CoreGraphics `(360,546)`. Do not add a title-bar offset
-to the action coordinate yourself; inspect the conversion with `dry-run`.
+With a `508x949` target window, Computer Use `(358,513)` remains
+`Action(358,513)` and is delivered at window-local `(358,513)`. Do not add a
+title-bar offset or screen origin to the action coordinate; inspect the
+conversion with `dry-run`.
 
 ### 任务组合规则
 
 模块总任务优先调用已有子任务，不复制子任务的点击、领奖和等待循环。
-军团每日任务按“每日一刀 → 异域挑战领奖 → 商店 → 荣耀战场 → 征途礼物 → 兽巢围猎”组合。
+军团每日任务按“每日一刀 → 异域挑战领奖 → 商店 → 荣耀战场 → 兽巢围猎 → 征途礼物”组合。
 异域挑战领奖复用 `command_legion_sweep_batch`，首页广告巡逻复用
 `command_patrol_ads_batch`。组合调用传入已校准窗口，清空子任务的续跑参数，
 保留共享阶段进度，子任务失败向上抛出。
@@ -175,4 +193,4 @@ to the action coordinate yourself; inspect the conversion with `dry-run`.
 
 ### 军团兽巢围猎
 
-`legion-beast-hunt` 从军团页进入兽巢围猎，挑战一次，复用深渊的退出流程，再返回军团。运行前确认剩余挑战次数。它在征途礼物后执行，是军团组合任务末项。可用 `daily-rewards --from-task legion.beast_hunt` 或 `legion-daily-rewards --from-task beast_hunt` 从军团页续跑。
+`legion-beast-hunt` 从军团页进入兽巢围猎，挑战一次，复用深渊的退出流程，再返回军团。运行前确认剩余挑战次数。它在荣耀战场后执行，返回军团页后再领取征途礼物。可用 `daily-rewards --from-task legion.beast_hunt` 或 `legion-daily-rewards --from-task beast_hunt` 从军团页续跑。

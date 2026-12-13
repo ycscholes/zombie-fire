@@ -57,10 +57,18 @@ if [[ "$WORKER_COUNT" -eq 0 ]]; then
   exit 1
 fi
 
-OLD_HELPER="$OLD_APP/Contents/Resources/resources/bin/zombie_cgclick"
-NEW_HELPER="$NEW_APP/Contents/Resources/resources/bin/zombie_cgclick"
-if [[ ! -f "$OLD_HELPER" || ! -f "$NEW_HELPER" ]]; then
-  echo "旧版或新版 .app 缺少 zombie_cgclick helper。" >&2
+OLD_HELPER=""
+for CANDIDATE in \
+  "$OLD_APP/Contents/Resources/resources/bin/zombie_background_input" \
+  "$OLD_APP/Contents/Resources/resources/bin/zombie_cgclick"; do
+  if [[ -f "$CANDIDATE" ]]; then
+    OLD_HELPER="$CANDIDATE"
+    break
+  fi
+done
+NEW_HELPER="$NEW_APP/Contents/Resources/resources/bin/zombie_background_input"
+if [[ -z "$OLD_HELPER" || ! -f "$NEW_HELPER" ]]; then
+  echo "旧版缺少可识别输入 helper，或新版缺少 zombie_background_input。" >&2
   exit 1
 fi
 compare_component helper "$OLD_HELPER" "$NEW_HELPER"

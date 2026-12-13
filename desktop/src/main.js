@@ -33,6 +33,8 @@ const state = {
 const byId = (id) => document.getElementById(id);
 const ARG_LABELS = {
   lucky_star_entry_position: "无敌幸运星左侧入口位置",
+  card_sea_claim_state: "牌海列阵免费领取状态（本次确认）",
+  pass_card_sea_claim_state: "牌海列阵免费领取状态（本次确认）",
   auction_entry_position: "竞拍之王左侧入口位置",
   armed_entry_position: "武装降临左侧入口位置",
   mechanical_shock_entry_position: "机械震荡左侧入口位置",
@@ -56,7 +58,7 @@ const ARG_LABELS = {
   menu_wait: "菜单等待（秒）",
   open_wait: "打开页面等待（秒）",
   between: "步骤间隔（秒）",
-  backend: "输入后端",
+  backend: "输入方式",
   fit: "自动调整游戏窗口",
   from_task: "从子任务开始",
   from_step: "每日流程起始阶段",
@@ -86,11 +88,7 @@ const ARG_LABELS = {
   sweep_reward_wait: "扫荡奖励等待（秒）",
 };
 const BACKEND_NAMES = {
-  auto: "自动选择",
-  cgclick: "CGEvent 助手",
-  quartz: "Quartz",
-  cliclick: "cliclick",
-  "system-events": "System Events",
+  background: "后台窗口输入（不抢前台）",
 };
 const TASK_CHOICE_NAMES = {
   claim: "领取巡逻收益",
@@ -185,20 +183,16 @@ function renderPermissions() {
   if (!shouldRenderPermissionNotice(permissions, state.permissionError)) return "";
   if (permissions?.platform !== "macos" && !state.permissionError) return "";
   const accessibility = permissionStateLabel(permissions?.accessibility);
-  const automation = permissionStateLabel(permissions?.automation);
-  const summaryAutomation = permissions?.automation === "not_checked" ? "待检查" : automation;
   return `<details class="notice permission-notice" aria-labelledby="permission-title" ${shouldExpandPermissionNotice(permissions, state.permissionError) ? "open" : ""}>
-    <summary class="permission-summary">macOS授权 · 辅助功能${escapeHtml(accessibility)} · 自动化${escapeHtml(summaryAutomation)}</summary>
+    <summary class="permission-summary">macOS 辅助功能授权 · ${escapeHtml(accessibility)}</summary>
     <div class="permission-details"><div class="permission-copy"><strong id="permission-title">macOS 系统授权</strong>
-      <p>辅助功能输入与控制“系统事件”的自动化是两项独立授权；辅助功能已授权不代表自动化可用。</p>
-      <div class="permission-statuses"><span><b>辅助功能</b><em class="permission-${escapeHtml(permissions?.accessibility || "unavailable")}">${escapeHtml(accessibility)}</em></span><span><b>System Events 自动化</b><em class="permission-${escapeHtml(permissions?.automation || "unavailable")}">${escapeHtml(automation)}</em></span></div>
-      ${permissions?.automation === "not_checked" ? `<p>检查不会请求授权；若 System Events 尚未运行，状态会显示“尚未检查”。实时启动会再次预检。</p>` : ""}
-      ${permissions?.automation === "needs_authorization" || permissions?.automation === "denied" ? `<p>请在系统设置 → 隐私与安全性 → 自动化中允许此应用控制 System Events；此授权与辅助功能相互独立。</p>` : ""}
-      ${permissions?.automation === "timed_out" ? `<p>System Events 查询超时；可点“前往授权”打开对应设置页，再手动检查授权状态。</p>` : ""}
+      <p>后台窗口输入和游戏窗口检查只需要辅助功能授权；实时任务不需要控制 System Events，也不会激活游戏或移动全局鼠标。</p>
+      <div class="permission-statuses"><span><b>辅助功能</b><em class="permission-${escapeHtml(permissions?.accessibility || "unavailable")}">${escapeHtml(accessibility)}</em></span></div>
+      ${permissions?.accessibility !== "granted" ? `<p>点击“请求辅助功能授权”后，按 macOS 提示在系统设置 → 隐私与安全性 → 辅助功能中手动开启本应用。</p>` : ""}
       ${state.permissionError ? `<p class="permission-error">${escapeHtml(state.permissionError)}</p>` : ""}
     </div>
-    <div class="permission-actions"><button class="button button-small" data-action="check-permissions" ${state.permissionBusy ? "disabled" : ""}>${state.permissionBusy ? "正在检查…" : "检查权限"}</button><button class="button button-small button-secondary" data-action="request-permissions" ${state.permissionBusy ? "disabled" : ""}>前往授权</button></div>
-    <p class="permission-footnote">“前往授权”会请求辅助功能授权；若辅助功能已就绪，也会检查 System Events 自动化并按需打开对应设置。系统不会替您开启开关；完成后点“检查权限”刷新。</p></div>
+    <div class="permission-actions"><button class="button button-small" data-action="check-permissions" ${state.permissionBusy ? "disabled" : ""}>${state.permissionBusy ? "正在检查…" : "检查权限"}</button><button class="button button-small button-secondary" data-action="request-permissions" ${state.permissionBusy ? "disabled" : ""}>请求辅助功能授权</button></div>
+    <p class="permission-footnote">系统不会替您开启授权开关；完成后点“检查权限”刷新状态。</p></div>
   </details>`;
 }
 

@@ -111,6 +111,10 @@ _SHARED_ARGUMENT_KEYS = {
     "lucky-star": {},
     "auction-king": {},
     "daily-rewards": {
+        "mimic_entry_position": "mimic.entry_position",
+        "mechanical_shock_entry_position": "mechanical_shock.entry_position",
+        "armed_entry_position": "armed.entry_position",
+        "auction_entry_position": "auction.entry_position",
         "fit": "window.fit", "armed_skip_animation_state": "armed.skip_animation_state",
         "armed_free_draw_state": "armed.free_draw_state", "armed_task_claims": "armed.task_claims",
         "mechanical_shock_skip_animation_state": "mechanical_shock.skip_animation_state",
@@ -153,6 +157,7 @@ def _shared_argument_key(command_id: str, argument_name: str) -> str | None:
         return "input.backend"
     return _SHARED_ARGUMENT_KEYS.get(command_id, {}).get(argument_name)
 
+# 三项同步业务仅注册现有CLI，不创建新的输入路由。
 _COMMANDS = {
     "lucky-star": ("无敌幸运星", "首页"),
     "auction-king": ("竞拍之王", "首页"),
@@ -193,6 +198,9 @@ _COMMANDS = {
 }
 
 _COMMAND_CATEGORIES = {
+    "auction-king": "rewards",
+    "journey-library": "journey",
+    "character-synthesize": "character",
     "daily-rewards": "daily",
     "lucky-star": "rewards",
     "auction-king": "rewards",
@@ -429,10 +437,16 @@ def _command_argument_metadata(parser: argparse.ArgumentParser) -> list[dict[str
             field["default"] = "checked"
         elif action.dest.endswith("task_claims"):
             field["default"] = 3
+        if action.dest in {"card_sea_claim_state", "pass_card_sea_claim_state"}:
+            field["default"] = None
         if not is_option:
             position += 1
         if action.choices is not None:
             field["choices"] = list(action.choices)
+        if action.dest == "backend":
+            # 桌面目录只开放已迁移的后台输入值；CLI 的兼容别名不成为可选输入路径。
+            field["choices"] = ["background"]
+            field["default"] = "background"
         negatives = [flag for flag in action.option_strings if flag.startswith("--no-")]
         if negatives:
             field["negative_flag"] = negatives[0]
@@ -662,18 +676,17 @@ def _phase_first_task(phase_id: str) -> str:
 
 
 def _preflight_live(*, fit: bool, token: CancellationToken | None = None) -> common.Bounds:
-    """执行前确认 macOS 游戏窗口并锁定本次任务使用的校准边界。"""
+    """执行前绑定后台游戏窗口，并返回本次任务的校准边界。"""
     if token is not None:
         token.check()
     if sys.platform != "darwin":
         raise WorkerError("Windows 暂未实现游戏窗口和输入后端；当前只能运行模拟任务。")
     common.start_input_session()
-    common.focus_game_window_at_start()
+    target = common.prepare_input_target(fit=fit)
     if token is not None:
         token.check()
-    bounds = common.fit_game_window() if fit else common.ensure_valid_game_bounds(common.front_window_bounds())
+    bounds = target.bounds
     common.validate_bounds(bounds, allow_mock=False)
-    common.bind_input_session(bounds)
     return bounds
 
 
@@ -1059,9 +1072,25 @@ def main(argv: Sequence[str] | None = None) -> int:
     subparsers = parser.add_subparsers(dest="action", required=True)
     subparsers.add_parser("catalog", help="输出桌面任务目录 JSON")
     subparsers.add_parser("run", help="从标准输入读取一个 JSON 请求并输出 JSONL 事件")
+    subparsers.add_parser("input-check", help="只读检查后台输入 helper 能力与窗口识别")
     args = parser.parse_args(argv)
     if args.action == "catalog":
         sys.stdout.write(json.dumps(build_catalog(), ensure_ascii=False, indent=2) + "\n")
+        return 0
+    if args.action == "input-check":
+        # 只读验证冻结包内的 helper 握手和目标枚举，不要求启动游戏或投递输入。
+        try:
+            capabilities = common.background_input.run("capabilities")
+            inspection = common.background_input.run("inspect")
+            if inspection.get("mode") != "inspect" or not isinstance(inspection.get("windows"), list):
+                raise WorkerError("后台输入 helper 未返回有效的只读窗口清单")
+        except Exception as exc:
+            print(str(exc) or exc.__class__.__name__, file=sys.stderr)
+            return 1
+        sys.stdout.write(json.dumps(
+            {"capabilities": capabilities, "inspection": inspection},
+            ensure_ascii=False,
+        ) + "\n")
         return 0
 
     request_line = sys.stdin.readline()

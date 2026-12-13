@@ -49,7 +49,7 @@ def command_battle_pass_daily(args: argparse.Namespace) -> int:
     needs_free_claim = free_state == "available"
     needs_work_plan_sign = sign_state == "available"
 
-    # 无可领取项目时直接结束，避免无意义的页面操作。
+    # 无可领取或状态未确认时直接结束；未知状态只报告跳过，不发送输入。
     if not needs_free_claim and not needs_work_plan_sign and card_state != "available":
         report_desktop_task(args, task_id, "skipped" if missing else "completed")
         return 0

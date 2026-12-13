@@ -45,7 +45,7 @@ class EntryPositionTests(unittest.TestCase):
 
     def test_standalone_dry_runs_apply_selected_position(self):
         cases = (
-            ("armed-descent", "--armed-entry-position", "armed_descent_entry", []),
+            ("armed-descent", "--armed-entry-position", "armed_descent_entry", ["--skip-animation-state", "checked", "--free-draw-state", "claimed", "--task-claims", "0"]),
             ("mimic-card-library", "--mimic-entry-position", "mimic_card_library_entry", ["--mimic-skip-animation-state", "checked", "--mimic-free-draw-state", "claimed", "--mimic-task-claims", "0", "--mimic-one-click-claim-state", "claimed"]),
         )
         for command, flag, entry, extra in cases:

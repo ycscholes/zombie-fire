@@ -15,7 +15,8 @@ from .lucky_star import command_lucky_star
 from .auction import command_auction_king
 from .home import command_calendar_claim, command_home_elite, command_welfare_claim, command_mail_claim
 from .legion import command_legion_daily_rewards
-from .journey import command_journey_daily_rewards
+from .journey import command_journey_daily_rewards, command_character_synthesize
+from .auction import command_auction_king
 from .base import command_base_training_hall
 from .shop import command_shop_training_hall
 from .resume import DAILY_TASK_IDS, DAILY_TASK_TARGETS, print_task_selection, select_task_suffix
@@ -99,6 +100,9 @@ def run_daily_phase(
         if skipped_reason:
             return PhaseResult(name, "skipped", skipped_reason)
         return PhaseResult(name, "completed")
+    except ClickOutcomeUnknown:
+        # helper 超时或无效响应可能已经发送按下/释放；结果未知时停止阶段，不自动恢复点击。
+        raise
     except ClickDeliveryError as exc:
         recover_phase(progress, args)
         return PhaseResult(name, "recovered_failure", str(exc))
@@ -131,21 +135,11 @@ def command_daily_rewards(args: argparse.Namespace) -> int:
     task_selection = select_task_suffix(DAILY_TASK_IDS, from_task, "daily-rewards")
     if from_task is not None:
         print_task_selection("daily-rewards", task_selection, dry_run=args.dry_run)
-    if args.mock_bounds:
+    if args.mock_bounds or args.dry_run:
         bounds = get_bounds(args)
-        validate_bounds(bounds, allow_mock=True)
+        validate_bounds(bounds, allow_mock=bool(args.mock_bounds))
     else:
-        snapshot = front_window_snapshot()
-        status = classify_snapshot(snapshot)
-        if status != "game_ready":
-            raise WindowStateError(
-                "game window is not ready: "
-                f"{status} title={snapshot.get('title')!r} "
-                f"app={snapshot.get('app')!r} bundle={snapshot.get('bundle')!r}"
-            )
-        bounds = fit_game_window() if args.fit else ensure_valid_game_bounds(get_bounds(args))
-        validate_bounds(bounds, allow_mock=False)
-        bind_input_session(bounds)
+        bounds = prepare_command_bounds(args)
 
     phase_values = {
         **vars(args),
@@ -210,6 +204,7 @@ def command_daily_rewards(args: argparse.Namespace) -> int:
         ("journey", command_journey_daily_rewards),
         ("base", command_base_training_hall),
         ("shop", command_shop_training_hall),
+        ("character", command_character_synthesize),
     )
     selected_phase = None
     selected_local_task = None

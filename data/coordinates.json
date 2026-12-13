@@ -885,13 +885,13 @@
       "description": "return from training hall to base"
     },
     "training_hall_drag_end": {
-      "x": 252,
-      "y": 220,
+      "x": 425,
+      "y": 205,
       "description": "training hall list upper drag point"
     },
     "training_hall_drag_start": {
-      "x": 252,
-      "y": 700,
+      "x": 425,
+      "y": 845,
       "description": "training hall list lower drag point"
     },
     "training_hall_scroll_area": {

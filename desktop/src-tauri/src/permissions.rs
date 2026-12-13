@@ -19,32 +19,17 @@ pub struct PermissionStatus {
     pub automation: PermissionState,
 }
 
-/// macOS 的原生权限查询与请求；其他平台只返回模拟可识别的状态，不调用系统设置。
+/// macOS 的原生辅助功能权限查询与请求；其他平台只返回不支持状态。
 #[cfg(target_os = "macos")]
 mod platform {
     use super::{PermissionState, PermissionStatus};
     use std::{
         ffi::c_void,
         process::{Command, Stdio},
-        thread,
-        time::{Duration, Instant},
     };
 
     const ACCESSIBILITY_SETTINGS_URL: &str =
         "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility";
-    const AUTOMATION_SETTINGS_URL: &str =
-        "x-apple.systempreferences:com.apple.preference.security?Privacy_Automation";
-    const SYSTEM_EVENTS_BUNDLE_ID: &[u8] = b"com.apple.systemevents";
-    const AUTOMATION_QUERY_TIMEOUT: Duration = Duration::from_secs(30);
-    const ERR_AE_EVENT_NOT_PERMITTED: i32 = -1743;
-    const ERR_AE_EVENT_WOULD_REQUIRE_USER_CONSENT: i32 = -1744;
-    const ERR_PROCESS_NOT_FOUND: i32 = -600;
-
-    #[repr(C)]
-    struct AeDesc {
-        descriptor_type: u32,
-        data_handle: *mut c_void,
-    }
 
     #[link(name = "ApplicationServices", kind = "framework")]
     extern "C" {
@@ -64,23 +49,6 @@ mod platform {
             value_callbacks: *const c_void,
         ) -> *const c_void;
         fn CFRelease(value: *const c_void);
-    }
-
-    #[link(name = "Carbon", kind = "framework")]
-    extern "C" {
-        fn AECreateDesc(
-            descriptor_type: u32,
-            data: *const c_void,
-            data_size: isize,
-            result: *mut AeDesc,
-        ) -> i16;
-        fn AEDisposeDesc(desc: *mut AeDesc) -> i16;
-        fn AEDeterminePermissionToAutomateTarget(
-            target: *const AeDesc,
-            event_class: u32,
-            event_id: u32,
-            ask_user_if_needed: u8,
-        ) -> i32;
     }
 
     fn accessibility_trusted(prompt: bool) -> Result<bool, String> {
@@ -108,84 +76,6 @@ mod platform {
         }
     }
 
-    fn automation_permission_without_prompt() -> Result<(), i32> {
-        let mut target = AeDesc {
-            descriptor_type: 0,
-            data_handle: std::ptr::null_mut(),
-        };
-        let create_status = unsafe {
-            AECreateDesc(
-                u32::from_be_bytes(*b"bund"),
-                SYSTEM_EVENTS_BUNDLE_ID.as_ptr().cast(),
-                SYSTEM_EVENTS_BUNDLE_ID.len() as isize,
-                &mut target,
-            )
-        };
-        if create_status != 0 {
-            return Err(i32::from(create_status));
-        }
-
-        // ask_user_if_needed=false 只读取授权状态，目标进程未运行时返回 -600。
-        let status = unsafe {
-            AEDeterminePermissionToAutomateTarget(
-                &target,
-                u32::from_be_bytes(*b"core"),
-                u32::from_be_bytes(*b"getd"),
-                0,
-            )
-        };
-        unsafe {
-            AEDisposeDesc(&mut target);
-        }
-        if status == 0 {
-            Ok(())
-        } else {
-            Err(status)
-        }
-    }
-
-    fn query_system_events_readonly() -> PermissionState {
-        let mut child = match Command::new("/usr/bin/osascript")
-            .args([
-                "-e",
-                "tell application id \"com.apple.systemevents\" to get count of application processes",
-            ])
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .spawn()
-        {
-            Ok(child) => child,
-            Err(_) => return PermissionState::Unavailable,
-        };
-
-        let started = Instant::now();
-        loop {
-            match child.try_wait() {
-                Ok(Some(status)) => {
-                    return if status.success() {
-                        PermissionState::Granted
-                    } else {
-                        PermissionState::Denied
-                    };
-                }
-                Ok(None) if started.elapsed() < AUTOMATION_QUERY_TIMEOUT => {
-                    thread::sleep(Duration::from_millis(25));
-                }
-                Ok(None) => {
-                    let _ = child.kill();
-                    let _ = child.wait();
-                    return PermissionState::TimedOut;
-                }
-                Err(_) => {
-                    let _ = child.kill();
-                    let _ = child.wait();
-                    return PermissionState::Unavailable;
-                }
-            }
-        }
-    }
-
     fn open_settings(url: &str) -> Result<(), String> {
         let status = Command::new("/usr/bin/open")
             .arg(url)
@@ -200,42 +90,21 @@ mod platform {
         Ok(())
     }
 
-    fn automation_status(request_if_needed: bool) -> PermissionState {
-        match automation_permission_without_prompt() {
-            Ok(()) => query_system_events_readonly(),
-            Err(ERR_PROCESS_NOT_FOUND | ERR_AE_EVENT_WOULD_REQUIRE_USER_CONSENT)
-                if request_if_needed =>
-            {
-                // 仅由显式授权或实时启动调用；查询只读，但 macOS 可能显示 Apple Events 授权提示。
-                query_system_events_readonly()
-            }
-            Err(ERR_PROCESS_NOT_FOUND) => PermissionState::NotChecked,
-            Err(ERR_AE_EVENT_WOULD_REQUIRE_USER_CONSENT) => PermissionState::NeedsAuthorization,
-            Err(ERR_AE_EVENT_NOT_PERMITTED) => PermissionState::Denied,
-            Err(_) => PermissionState::Unavailable,
-        }
-    }
-
-    fn permission_status(check_automation: bool, request_if_needed: bool) -> PermissionStatus {
+    fn permission_status() -> PermissionStatus {
         let accessibility = match accessibility_trusted(false) {
             Ok(true) => PermissionState::Granted,
             Ok(false) => PermissionState::Denied,
             Err(_) => PermissionState::Unavailable,
         };
-        let automation = if accessibility != PermissionState::Granted || !check_automation {
-            PermissionState::NotChecked
-        } else {
-            automation_status(request_if_needed)
-        };
         PermissionStatus {
             platform: "macos",
             accessibility,
-            automation,
+            automation: PermissionState::NotChecked,
         }
     }
 
-    pub fn status(check_automation: bool) -> PermissionStatus {
-        permission_status(check_automation, false)
+    pub fn status(_check_automation: bool) -> PermissionStatus {
+        permission_status()
     }
 
     pub fn request_accessibility() -> Result<PermissionStatus, String> {
@@ -244,16 +113,7 @@ mod platform {
             open_settings(ACCESSIBILITY_SETTINGS_URL)?;
             return Ok(status(false));
         }
-        let current = permission_status(true, true);
-        if matches!(
-            current.automation,
-            PermissionState::Denied
-                | PermissionState::NeedsAuthorization
-                | PermissionState::TimedOut
-        ) {
-            open_settings(AUTOMATION_SETTINGS_URL)?;
-        }
-        Ok(current)
+        Ok(status(false))
     }
 
     pub fn live_preflight() -> Result<(), String> {
@@ -266,16 +126,7 @@ mod platform {
             );
         }
 
-        let automation = automation_status(true);
-        if matches!(
-            automation,
-            PermissionState::Denied
-                | PermissionState::NeedsAuthorization
-                | PermissionState::TimedOut
-        ) {
-            open_settings(AUTOMATION_SETTINGS_URL)?;
-        }
-        super::check_live_permissions(false, PermissionState::Granted, automation)
+        super::check_live_permissions(false, PermissionState::Granted)
     }
 }
 
@@ -326,16 +177,12 @@ pub use platform::{live_preflight, request_accessibility, status};
 pub fn check_live_permissions(
     dry_run: bool,
     accessibility: PermissionState,
-    automation: PermissionState,
 ) -> Result<(), String> {
     if dry_run {
         return Ok(());
     }
     if accessibility != PermissionState::Granted {
         return Err("辅助功能尚未授权；实时任务未启动".to_string());
-    }
-    if automation != PermissionState::Granted {
-        return Err("System Events 自动化尚未授权；实时任务未启动".to_string());
     }
     Ok(())
 }
@@ -346,33 +193,17 @@ mod tests {
 
     #[test]
     fn dry_run_is_not_blocked_by_missing_macos_permissions() {
-        assert!(
-            check_live_permissions(true, PermissionState::Denied, PermissionState::NotChecked)
-                .is_ok()
-        );
+        assert!(check_live_permissions(true, PermissionState::Denied).is_ok());
     }
 
     #[test]
-    fn live_run_requires_accessibility_before_automation() {
-        let error =
-            check_live_permissions(false, PermissionState::Denied, PermissionState::Granted)
-                .unwrap_err();
+    fn live_run_requires_accessibility() {
+        let error = check_live_permissions(false, PermissionState::Denied).unwrap_err();
         assert!(error.contains("辅助功能"));
     }
 
     #[test]
-    fn live_run_requires_system_events_automation_too() {
-        let error =
-            check_live_permissions(false, PermissionState::Granted, PermissionState::NotChecked)
-                .unwrap_err();
-        assert!(error.contains("Automation") || error.contains("自动化"));
-    }
-
-    #[test]
-    fn live_run_passes_only_when_both_permissions_are_granted() {
-        assert!(
-            check_live_permissions(false, PermissionState::Granted, PermissionState::Granted)
-                .is_ok()
-        );
+    fn live_run_needs_only_accessibility() {
+        assert!(check_live_permissions(false, PermissionState::Granted).is_ok());
     }
 }
