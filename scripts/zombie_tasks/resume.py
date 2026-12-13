@@ -26,8 +26,8 @@ DAILY_TASK_IDS = (
     "legion.foreign_rewards",
     "legion.shop_purchases",
     "legion.glory_battlefield",
-    "legion.journey_gifts",
     "legion.beast_hunt",
+    "legion.journey_gifts",
     "journey.resources",
     "journey.purifier",
     "journey.library",
@@ -47,7 +47,7 @@ DAILY_TASK_IDS = (
 
 LOCAL_TASK_IDS = {
     "patrol-full-from-home": ("claim", "quick_patrol", "ad_patrol"),
-    "legion-daily-rewards": ("daily_cut", "foreign_rewards", "shop", "glory_battlefield", "journey_gifts", "beast_hunt"),
+    "legion-daily-rewards": ("daily_cut", "foreign_rewards", "shop", "glory_battlefield", "beast_hunt", "journey_gifts"),
     "journey-daily-rewards": ("resources", "purifier", "library"),
     "base-training-hall": (
         "cafeteria", "global_rescue", "global_expedition", "deep_abyss", "terminal_crisis",
