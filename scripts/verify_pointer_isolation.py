@@ -149,13 +149,19 @@ def _post_drag(
         int(target["x"]), int(target["y"]),
         int(target["width"]), int(target["height"]),
     )
-    return native.run("drag", pid, window_id, start[0], start[1], end[0], end[1], *bounds)
+    owner = int(target.get("owner_connection_id") or 0)
+    if owner <= 0:
+        raise IsolationBlocked("无法绑定拖动目标的窗口连接")
+    return native.run("drag-bound", pid, window_id, *start, *end, *bounds, owner)
 
 
 def _drag_routes_ok(payload: Dict[str, Any]) -> bool:
     """核对拖动路由序列：down 开头、至少一段 dragged、up 收尾且没有多余释放。"""
     names = [str(route.get("event") or route.get("name") or "")
              for route in payload.get("routes") or []]
+    if payload.get("mode") == "drag-bound":
+        return (payload.get("proximity_events") == 2 and
+                names == ["left_mouse_down"] + ["left_mouse_dragged"] * 12 + ["left_mouse_up"])
     downs = [i for i, name in enumerate(names) if "down" in name]
     ups = [i for i, name in enumerate(names) if "up" in name]
     drags = [i for i, name in enumerate(names) if "dragged" in name]
@@ -353,6 +359,8 @@ def _human_summary(result: Dict[str, Any]) -> str:
         )
     business = result.get("business")
     if business:
+        if "hall_motion" in business:
+            lines.append(f"历练标题纵向位移（窗口高度比例） {business['hall_motion']['vertical_shifts']}")
         found = business.get("found") or {}
         lines.append("business: " + ", ".join(
             f"{text}={'visible' if ok else 'absent'}" for text, ok in found.items()
@@ -367,7 +375,7 @@ def _read_business_evidence(
 
     截图与识别都是只读操作；识别失败按“业务效果未证明”处理，不冒充通过。
     """
-    stamp = time.strftime("%Y%m%d-%H%M%S")
+    stamp = time.time_ns()
     shot = Path("/tmp") / f"isolation-{stamp}-{int(target['window_id'])}.png"
     try:
         zombie_screen.capture_window(int(target["window_id"]), shot)
@@ -382,7 +390,39 @@ def _read_business_evidence(
         "matched": all(found.values()),
         "screenshot": str(shot),
         "titles": zombie_screen.text_titles(lines, expected),
+        "hall_positions": _hall_positions(lines),
     }
+
+
+HALL_TITLES = ("深渊挑战", "深渊同行", "寰球救援", "寰球远征", "寰球征途",
+               "终末危机", "跨服战场争霸", "雾境迷宫", "元素试炼")
+
+
+def _hall_positions(lines):
+    """只采用左侧唯一标题，排除顶部公告和底栏。"""
+    positions = {}
+    for title in HALL_TITLES:
+        matches = [line["y"] for line in lines if title in line["text"]
+                   and line["x"] < 0.32 and 0.18 <= line["y"] <= 0.91]
+        if len(matches) == 1:
+            positions[title] = matches[0]
+    return positions
+
+
+def _hall_motion(before, after, upward):
+    """至少两行沿手势方向移动超过窗口高度的 2%，行间位移误差不超过 1%。"""
+    shifts = {title: round(after[title] - y, 4) for title, y in before.items() if title in after}
+    directional = [dy for dy in shifts.values() if (dy < -0.02 if upward else dy > 0.02)]
+    matched = any(abs(a - b) <= 0.01 for i, a in enumerate(directional) for b in directional[i+1:])
+    # 长距离拖动可能使整屏标题更换，仅允许双端均符合已校准位置的完整翻页。
+    top, bottom = (before, after) if upward else (after, before)
+    def at_anchor(positions, title, y):
+        return abs(positions.get(title, -1) - y) <= 0.015
+
+    full_page = (at_anchor(top, "深渊挑战", 0.203) and at_anchor(top, "深渊同行", 0.343)
+                 and at_anchor(bottom, "跨服战场争霸", 0.407) and at_anchor(bottom, "元素试炼", 0.751))
+    return {"matched": matched or full_page, "full_page": full_page,
+            "vertical_shifts": shifts, "before": before, "after": after}
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -399,6 +439,8 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--interval", type=float, default=0.2, help="采样间隔秒，默认 0.2")
     parser.add_argument("--expect-text", action="append", metavar="TEXT", default=None,
                         help="投递后截图 OCR 必须出现的文本（可重复），用于业务效果验收")
+    parser.add_argument("--verify-hall-scroll", action="store_true",
+                        help="与 --drag 一起使用，要求历练列表至少两个标题同向位移")
     parser.add_argument("--min-path-px", type=float, default=100.0,
                         help="拖动轨迹最小位移像素，低于该值判 fail（默认 100）")
     parser.add_argument("--watch", action="store_true",
@@ -413,6 +455,8 @@ def main(argv: Optional[List[str]] = None) -> int:
     # --watch 之后的参数全部属于被测命令，不能交给本脚本解析。
     args, extra = parser.parse_known_args(argv)
     try:
+        if args.verify_hall_scroll and (args.watch or not args.drag):
+            raise IsolationBlocked("--verify-hall-scroll 需要单次 --drag")
         if args.watch:
             command = [item for item in extra if item != "--"]
             result = _watch_command(command, max(0.1, args.interval), None)
@@ -429,6 +473,16 @@ def main(argv: Optional[List[str]] = None) -> int:
                 click_payload = _post_click(target, x, y)
             if args.drag:
                 start_local, end_local = _parse_points(args.drag)
+                if args.verify_hall_scroll:
+                    if start_local[1] == end_local[1]:
+                        raise IsolationBlocked("历练列表需要纵向拖动")
+                    before = _read_business_evidence(target, [])
+                    if len(before.get("hall_positions", {})) < 2:
+                        raise IsolationBlocked(before.get("error") or "拖动前未识别到两个历练标题")
+                    current = _select_target(_inspect())
+                    keys = ("pid", "window_id", "owner_connection_id", "x", "y", "width", "height")
+                    if any(current[k] != target[k] for k in keys):
+                        raise IsolationBlocked("截图后窗口身份或位置已变化")
                 drag_payload = _post_drag(
                     target,
                     _global_pair(target, start_local, args.local),
@@ -436,8 +490,14 @@ def main(argv: Optional[List[str]] = None) -> int:
                 )
             after_samples = _sample_series(args.samples, args.interval)
             business = None
-            if args.expect_text:
-                business = _read_business_evidence(target, list(args.expect_text))
+            if args.expect_text or args.verify_hall_scroll:
+                business = _read_business_evidence(target, list(args.expect_text or []))
+            if args.verify_hall_scroll:
+                motion = _hall_motion(before["hall_positions"], business.get("hall_positions", {}),
+                                      start_local[1] > end_local[1])
+                business["before_screenshot"] = before["screenshot"]
+                business["hall_motion"] = motion
+                business["matched"] = business["matched"] and motion["matched"]
             result = _verdict(
                 payload, [*baseline_samples, *after_samples],
                 clicked=bool(args.click), click_payload=click_payload,

@@ -17,7 +17,7 @@ PROTOCOL = "zombie-background-input/v1"
 RESOURCE = "zombie_background_input"
 OPERATIONS = ("inspect", "fit", "click", "drag", "scroll")
 # 只在helper明确声明能力时启用，旧helper拒绝而非降级。
-BOUND_OPERATIONS = ("check-bound", "click-bound")
+BOUND_OPERATIONS = ("check-bound", "click-bound", "drag-bound")
 # 仅供协调者单次验证的可选变体，不纳入生产任务动作集合。
 # 离线构造诊断与显式后台候选均只供协调者验证，不接入生产动作。
 PROBE_OPERATIONS = (

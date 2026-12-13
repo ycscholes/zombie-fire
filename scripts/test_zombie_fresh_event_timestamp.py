@@ -28,7 +28,19 @@ int main(void) { @autoreleasepool {
   PostFreshEventToPid(42,drag); PostFreshEventToPid(42,up);
   BOOL passed=posts==3 && seen[0]>2 && seen[0]<seen[1] && seen[1]<seen[2];
   CFRelease(down);CFRelease(drag);CFRelease(up);
-  return passed ? 0 : 1;
+  // 独立感应事件与移动子类型必须由 AppKit 读回，避免误将 mouseMoved 当作进入。
+  for (int i=0; i<3; ++i) {
+    BOOL edge = i!=1;
+    CGEventRef pen = PenEventAt(edge ? NSEventTypeMouseMoved : NSEventTypeLeftMouseDragged,
+        edge, !edge, i==0, 0, CGPointMake(10,20), NSEventModifierFlagCommand);
+    if (!pen) return 2;
+    NSEvent *ns = [NSEvent eventWithCGEvent:pen];
+    passed &= ns.deviceID==7 && (edge ?
+        ns.type==NSEventTypeTabletProximity && ns.enteringProximity==(i==0) :
+        ns.type==NSEventTypeLeftMouseDragged && ns.subtype==NSEventSubtypeTabletPoint && ns.buttonMask==1);
+    CFRelease(pen);
+  }
+  return passed && posts==3 ? 0 : 1;
 } }
 ''')
             binary = Path(directory) / 'fresh'
@@ -37,6 +49,6 @@ int main(void) { @autoreleasepool {
 
     def test_drag_normal_and_safety_release_use_shared_fresh_route(self):
         source = Path(__file__).with_name('zombie_background_input.m').read_text()
-        body = source.split('static NSDictionary *DragWithOwnerField(',1)[1].split('// 常规后台拖动',1)[0]
+        body = source.split('static NSDictionary *DragWithOwnerField(',1)[1].split('static NSDictionary *Drag(',1)[0]
         self.assertNotIn('CGEventPostToPid(',body)
         self.assertEqual(body.count('PostFreshEventToPid(pid, up)'),2)

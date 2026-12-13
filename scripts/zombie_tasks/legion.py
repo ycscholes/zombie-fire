@@ -215,7 +215,7 @@ def command_legion_beast_hunt(args: argparse.Namespace) -> int:
 
 
 def command_legion_daily_rewards(args: argparse.Namespace) -> int:
-    """军团每日任务：依次执行每日一刀、异域挑战领奖、商店购买、荣耀战场、征途赠礼，最后挑战兽巢围猎。"""
+    """军团每日任务：依次执行每日一刀、异域挑战领奖、商店购买、荣耀战场、兽巢围猎，最后领取征途赠礼。"""
     selection = select_enabled_task_suffix(
         LOCAL_TASK_IDS["legion-daily-rewards"],
         getattr(args, "from_task", None),
@@ -248,9 +248,9 @@ def command_legion_daily_rewards(args: argparse.Namespace) -> int:
         "shop": command_legion_shop_purchases,
         # 先完成玩法大厅的荣耀战场，再领取征途赠礼。
         "glory_battlefield": command_legion_glory_battlefield,
-        "journey_gifts": command_legion_journey_gifts,
-        # 征途赠礼回到军团页后，最后挑战一次兽巢围猎并返回。
+        # 兽巢围猎返回军团页后，最后领取征途赠礼。
         "beast_hunt": command_legion_beast_hunt,
+        "journey_gifts": command_legion_journey_gifts,
     }
     # 模拟与真实执行共用同一子任务顺序，桌面事件包住每个既有处理器。
     navigate_pending = not args.dry_run and bool(getattr(args, "desktop_navigate_legion", False))

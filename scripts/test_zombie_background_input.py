@@ -204,8 +204,20 @@ class BackgroundTargetTests(unittest.TestCase):
         finally:
             common.end_input_session()
 
+    def test_drag_without_connection_never_falls_back(self):
+        target = common.select_game_window([self.target_row(owner_connection_id=0)])
+        common.start_input_session()
+        try:
+            common.bind_input_session(target.bounds, target)
+            with patch.object(common, "input_preflight", return_value=("checked", 0, "")), patch.object(native, "run") as run:
+                with self.assertRaises(common.WindowStateError):
+                    common.perform_drag(20, 100, 20, 400, target.bounds)
+                run.assert_not_called()
+        finally:
+            common.end_input_session()
+
     def test_drag_and_scroll_each_dispatch_once_to_the_bound_window(self):
-        target = common.select_game_window([self.target_row()])
+        target = common.select_game_window([self.target_row(owner_connection_id=77)])
         common.start_input_session()
         common.bind_input_session(target.bounds, target)
         try:
@@ -216,8 +228,8 @@ class BackgroundTargetTests(unittest.TestCase):
                 common.perform_drag(20, 100, 20, 400, target.bounds)
                 self.assertEqual(run.call_count, 1)
                 self.assertEqual(run.call_args.args, (
-                    "drag", target.pid, target.window_id, 20, 100, 20, 400,
-                    target.bounds.x, target.bounds.y, target.bounds.width, target.bounds.height,
+                    "drag-bound", target.pid, target.window_id, 20, 100, 20, 400,
+                    target.bounds.x, target.bounds.y, target.bounds.width, target.bounds.height, 77,
                 ))
                 common.perform_scroll(20, 400, -4, target.bounds)
                 self.assertEqual(run.call_count, 2)

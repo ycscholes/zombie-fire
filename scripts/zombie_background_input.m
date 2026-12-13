@@ -1016,12 +1016,89 @@ static NSDictionary *ClickWithBinding(int pid, int windowID, int x, int y, int b
   };
 }
 
-// 生产拖动与field52候选共享相同NSEvent逐点路由；可选分支只动态补一个owner字段。
 // 旧点击入口保持严格AX校验；跨桌面入口必须显式提供初次绑定的owner连接。
 static NSDictionary *Click(int pid, int windowID, int x, int y, int bx, int by, int bw, int bh) {
   return ClickWithBinding(pid,windowID,x,y,bx,by,bw,bh,0);
 }
 
+static CGEventRef PenEventAt(NSEventType type, BOOL proximity, BOOL pressed, BOOL entering,
+                            int window, CGPoint point, NSEventModifierFlags flags) {
+    NSEvent *native = [NSEvent mouseEventWithType:type location:point
+        modifierFlags:flags timestamp:NSProcessInfo.processInfo.systemUptime
+        windowNumber:window context:nil eventNumber:1 clickCount:1 pressure:pressed ? 0.5 : 0];
+    CGEventRef event = native.CGEvent;
+    if (!event) return NULL;
+    event = CGEventCreateCopy(event);
+    CGEventSetIntegerValueField(event, kCGMouseEventSubtype,
+        proximity ? kCGEventMouseSubtypeTabletProximity : kCGEventMouseSubtypeTabletPoint);
+    if (proximity) {
+        CGEventSetType(event, kCGEventTabletProximity);
+        CGEventSetIntegerValueField(event, kCGTabletProximityEventPointerType, NSPointingDeviceTypePen);
+        CGEventSetIntegerValueField(event, kCGTabletProximityEventDeviceID, 7);
+        CGEventSetIntegerValueField(event, kCGTabletProximityEventEnterProximity, entering);
+    } else {
+        CGEventSetIntegerValueField(event, kCGTabletEventDeviceID, 7);
+        CGEventSetIntegerValueField(event, kCGTabletEventPointButtons, pressed ? 1 : 0);
+        CGEventSetDoubleValueField(event, kCGTabletEventPointPressure, pressed ? 0.5 : 0);
+    }
+    return event;
+}
+
+// 仅向当前绑定的微信窗口发送笔手势。独立的感应范围事件必须包围整个按压序列。
+static NSDictionary *DragBound(int pid, int windowID, int x1, int y1, int x2, int y2,
+                               int bx, int by, int bw, int bh, int ownerID) {
+  NSString *mode = @"drag-bound";
+  NSDictionary *target = ValidateBoundTarget(pid, windowID, bx, by, bw, bh, ownerID);
+  CGEventSetWindowLocationFunction setLocation = ResolveWindowLocationSetter();
+  if (!target || !setLocation || ![target[@"onscreen"] boolValue] || ![target[@"minimized_known"] boolValue] ||
+      !CGRectContainsPoint(CGRectMake(bx,by,bw,bh), CGPointMake(x1,y1)) ||
+      !CGRectContainsPoint(CGRectMake(bx,by,bw,bh), CGPointMake(x2,y2)) || (x1 == x2 && y1 == y2))
+    return Failure(mode, @"拖动窗口不可见、身份不符或轨迹无效，未投递");
+  // 先构造全序列，避免按下后因事件创建失败而无法释放。
+  CGEventRef events[16] = {0};
+  for (int i=0; i<16; ++i) {
+    BOOL proximity = i==0 || i==15;
+    NSEventType type = proximity ? NSEventTypeMouseMoved :
+        i==1 ? NSEventTypeLeftMouseDown : i==14 ? NSEventTypeLeftMouseUp : NSEventTypeLeftMouseDragged;
+    double t = MAX(0,MIN(12,i-1))/12.0;
+    CGPoint p = CGPointMake(x1+(x2-(double)x1)*t, y1+(y2-(double)y1)*t);
+    CGEventRef event = PenEventAt(type, proximity, i>=1 && i<=13, i==0, windowID, p, NSEventModifierFlagCommand);
+    if (!event) {
+      for (int j=0; j<i; ++j) CFRelease(events[j]);
+      return Failure(mode, @"笔事件构造失败，未投递");
+    }
+    CGEventSetLocation(event,p);
+    setLocation(event,CGPointMake(p.x-bx,p.y-by));
+    CGEventSetIntegerValueField(event,kCGEventTargetUnixProcessID,pid);
+    CGEventSetIntegerValueField(event,(CGEventField)52,ownerID);
+    CGEventSetIntegerValueField(event,kCGMouseEventWindowUnderMousePointer,windowID);
+    CGEventSetIntegerValueField(event,kCGMouseEventWindowUnderMousePointerThatCanHandleThisEvent,windowID);
+    events[i]=event;
+  }
+  NSMutableArray *routes=[NSMutableArray array], *samples=[NSMutableArray arrayWithObject:Sample(@"before")];
+  BOOL interrupted=NO;
+  for (int i=0; i<16; ++i) {
+    NSDictionary *owner=ResolveWindowOwner(windowID);
+    if ([owner[@"owner_pid"] intValue]!=pid || [owner[@"owner_connection_id"] intValue]!=ownerID) {
+      interrupted=YES;
+      break; // 窗口已更换，不能把释放事件发到新目标。
+    }
+    PostFreshEventToPid(pid,events[i]);
+    if (i>=1 && i<=14) {
+      NSString *name = i==1 ? @"left_mouse_down" : i==14 ? @"left_mouse_up" : @"left_mouse_dragged";
+      [routes addObject:MouseRoute(name,pid,windowID,events[i])];
+      [samples addObject:Sample(i==14 ? @"released" : @"holding")];
+    }
+    if (i<15) usleep(i==1 ? 80000 : i==13 ? 120000 : i==0 || i==14 ? 30000 : 25000);
+  }
+  for (int i=0; i<16; ++i) CFRelease(events[i]);
+  if (interrupted) return Failure(mode, @"拖动期间窗口归属变化，结果未知，禁止重试");
+  [samples addObject:Sample(@"after")];
+  return @{@"mode":mode, @"target":target, @"samples":samples, @"routes":routes,
+           @"post_to_pid":@(pid), @"proximity_events":@2, @"result":@"posted; business response requires UI verification"};
+}
+
+// 以下旧鼠标拖动与字段探针仅保留作对照。
 static NSDictionary *DragWithOwnerField(int pid, int windowID, int x1, int y1, int x2, int y2,
                                         int bx, int by, int bw, int bh,
                                         BOOL includeOwnerField, BOOL includeOpaqueField101,
@@ -1105,7 +1182,7 @@ static NSDictionary *DragWithOwnerField(int pid, int windowID, int x1, int y1, i
   return result;
 }
 
-// 常规后台拖动沿用原PID路由并刷新发送时间戳，不补充私有field52。
+// 历史对照使用普通鼠标，不补充 field52。
 static NSDictionary *Drag(int pid, int windowID, int x1, int y1, int x2, int y2,
                           int bx, int by, int bw, int bh) {
   return DragWithOwnerField(pid, windowID, x1, y1, x2, y2, bx, by, bw, bh,
@@ -1830,7 +1907,7 @@ static NSDictionary *Fit(int pid, int windowID, int x, int y, int width, int hei
 // 只报告协议和所编译 helper 的操作集合，不查询桌面或投递输入。
 static NSDictionary *Capabilities(void) {
   return @{ @"mode": @"capabilities", @"protocol": kProtocol, @"resource": kResource,
-    @"operations": @[ @"check-bound", @"click-bound", @"inspect", @"fit", @"click", @"drag", @"scroll",
+    @"operations": @[ @"check-bound", @"click-bound", @"drag-bound", @"inspect", @"fit", @"click", @"drag", @"scroll",
       @"drag-delta-probe", @"drag-source-probe", @"scroll-source-probe", @"scroll-window-probe",
       @"event-diff-self-test", @"drag-raw-probe", @"psn-self-test", @"drag-psn-probe",
       @"observe-target-input", @"window-owner-self-test", @"drag-owner-field-probe",
@@ -1922,6 +1999,12 @@ int main(int argc, const char *argv[]) {
     if ([mode isEqualToString:@"click"] && argc == 10) {
       for (int i = 0; i < 8; i++) if (!ParseInt(argv[i + 2], &values[i])) { WriteJSON(Failure(mode, @"参数格式错误")); return 2; }
       NSDictionary *payload = Click(values[0], values[1], values[2], values[3], values[4], values[5], values[6], values[7]);
+      WriteJSON(payload); return payload[@"error"] == nil ? 0 : 1;
+    }
+    if ([mode isEqualToString:@"drag-bound"] && argc == 13) {
+      for (int i=0;i<11;i++) if (!ParseInt(argv[i+2], &values[i])) { WriteJSON(Failure(mode,@"参数格式错误")); return 2; }
+      NSDictionary *payload = DragBound(values[0], values[1], values[2], values[3], values[4], values[5],
+                                        values[6], values[7], values[8], values[9], values[10]);
       WriteJSON(payload); return payload[@"error"] == nil ? 0 : 1;
     }
     if ([mode isEqualToString:@"drag"] && argc == 12) {

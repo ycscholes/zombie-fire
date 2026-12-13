@@ -118,10 +118,18 @@ function dryRunCalendar() {
 }
 
 const catalog = await collectCatalog();
+for (const command of catalog.commands) {
+  const backends = command.args.filter((arg) => arg.name === "backend");
+  assert.equal(backends.length, 1, command.id);
+  assert.equal(backends[0].default, "background", command.id);
+  assert.deepEqual(backends[0].choices, ["background"], command.id);
+}
 const nativeCheck = await checkBundledBackgroundInput();
 assert.equal(nativeCheck.capabilities.protocol, "zombie-background-input/v1");
 assert.equal(nativeCheck.capabilities.resource, "zombie_background_input");
-assert.ok(nativeCheck.capabilities.operations.includes("inspect"));
+for (const operation of ["inspect", "check-bound", "click-bound", "drag-bound"]) {
+  assert.ok(nativeCheck.capabilities.operations.includes(operation), `打包的后台 helper 缺少 ${operation}`);
+}
 assert.equal(nativeCheck.inspection.mode, "inspect");
 assert.ok(Array.isArray(nativeCheck.inspection.windows));
 assert.ok(catalog.commands.some((command) => command.id === "calendar-claim"));
@@ -129,7 +137,8 @@ assert.ok(catalog.commands.some((command) => command.id === "battle-pass-daily")
 assert.ok(catalog.commands.some((command) => command.id === "home-elite"));
 assert.ok(catalog.commands.some((command) => command.id === "legion-beast-hunt"));
 assert.equal(catalog.daily_tasks.filter((task) => task.tab === "首页").at(-1)?.id, "home.elite");
-assert.equal(catalog.daily_tasks.filter((task) => task.tab === "军团").at(-1)?.id, "legion.beast_hunt");
+assert.deepEqual(catalog.daily_tasks.filter((task) => task.tab === "军团").slice(-2).map((task) => task.id),
+  ["legion.beast_hunt", "legion.journey_gifts"]);
 assert.deepEqual(
   catalog.daily_tasks.slice(0, 9).map((task) => task.id),
   ["patrol.claim", "patrol.quick_patrol", "patrol.ad_patrol", "lucky.star", "auction.king", "mechanical.shock", "armed.descent", "mimic.card_library", "pass.daily"],

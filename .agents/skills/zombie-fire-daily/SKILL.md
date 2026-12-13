@@ -544,7 +544,7 @@ defaults: three normal patrols, five patrol-ad attempts, and two legion sweeps.
 
 ## Legion
 
-军团组合任务以兽巢围猎收尾。征途礼物先返回军团页，再进入兽巢围猎。
+军团组合任务先完成兽巢围猎并返回军团页，最后执行征途礼物。
 独立命令为 `legion-beast-hunt`，从军团页启动。确认今日有剩余挑战次数后，
 点击挑战一次，复用深渊挑战的 `exit_challenge`，再点左下角返回军团页。
 每日续跑 ID 为 `legion.beast_hunt`，军团组合续跑 ID 为 `beast_hunt`。
@@ -750,7 +750,7 @@ and total token usage from `functions.get_goal` / `update_goal` when available.
 ### 军团玩法大厅：荣耀战场
 
 App 层级为军团 → 玩法大厅 → 荣耀战场；独立命令为 `legion-glory-battlefield`，从军团页启动。
-军团组合任务在商店之后、征途礼物之前执行本任务，征途礼物之后执行兽巢围猎。
+军团组合任务在商店之后执行本任务，再执行兽巢围猎和征途礼物。
 进入玩法大厅，点击荣耀战场卡片的进入，再进入高级战场，选择左下角积分 x2.4 的元素破解者首领，点击弹窗开始挑战。
 直接复用深渊挑战的 `exit_challenge`（关闭提示、暂停、退出、失败返回），共两轮；每轮失败返回荣耀首页，下一轮重新进入高级战场。
 最后点击两次左下角返回，依次回玩法大厅、军团页。每日续跑 ID 为 `legion.glory_battlefield`；军团组合续跑 ID 为 `glory_battlefield`。

@@ -94,7 +94,7 @@ npm run self-test -- "/absolute/path/向僵尸开炮日常助手.app/Contents/Ma
 - App 参数表单默认领取状态为“可领取”、动画状态为“已勾选”，任务领取数为 3；普通/广告巡逻次数、军团扫荡次数、基地挑战次数和等待值沿用每日复合命令的现有默认值。它们是表单默认配置，不代表当前游戏页面状态；直接 CLI 的 gate 参数仍需显式提供，否则相应任务安全跳过。
 - 通行证命令要求分别确认绿色免费“一键领取”和当天直免“签到”状态；留空会安全跳过对应点击并标记部分完成。周日下拉只沿作战计划左侧空边缘拖动一次，坐标为截图布局推断，尚未实机验证。
 - 业务等待按当前命令展示，综合每日命令可查看全部等待组。每日任务列表可独立滚动，并在界面刷新时保留滚动位置。
-- 每日任务包含邮件后的两局精英战斗和征途礼物后的一次兽巢围猎。对应独立命令、输入前检查和续跑入口见[脚本说明](../scripts/README.md#首页精英战斗)。
+- 每日任务包含邮件后的两局精英战斗和征途礼物前的一次兽巢围猎。对应独立命令、输入前检查和续跑入口见[脚本说明](../scripts/README.md#首页精英战斗)。
 - 固定点击与拖动坐标由 `~/Library/Application Support/app.codex.zombiefire.daily/coordinates.json` 管理；首次启动会从随包默认文件创建它。按稳定动作 ID 修改 `x`/`y` 后，下次任务运行即读取新坐标，不需要重新构建或安装。坐标以游戏窗口左上角为原点，基准大小为 508×949；只有首次安装包含外置坐标加载逻辑的版本时才需要升级一次。
   - macOS 可用 `open -t "$HOME/Library/Application Support/app.codex.zombiefire.daily/coordinates.json"` 打开文件；动作 ID 可从 `actions` 键名查找，保存后用 `python3 -m json.tool "$HOME/Library/Application Support/app.codex.zombiefire.daily/coordinates.json" >/dev/null` 检查 JSON 格式。
 - 任务业务等待由 `~/Library/Application Support/app.codex.zombiefire.daily/business_waits.json` 管理；首次启动会从随包默认值创建。按 `waits` 下的任务组和稳定等待 ID 修改后，下一次 worker 运行就会读取，无需重新构建或安装。任务组包括 `base`、`home`、`journey`、`patrol`、`legion`、`legion_journey_gifts`、`armed`、`mimic`、`mechanical_shock` 和 `battle_pass`；这里集中管理任务模块的 `BUSINESS_WAITS`、广告/领奖等等待表，以及原先散落在任务代码中的页面暂停。

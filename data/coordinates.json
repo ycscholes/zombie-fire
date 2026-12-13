@@ -214,19 +214,19 @@
       "description": "cafeteria one-click claim"
     },
     "calendar_close": {
-      "x": 423,
-      "y": 202,
-      "description": "calendar weekly/activity page close button"
+      "x": 250,
+      "y": 836,
+      "description": "日历底部点击空白处继续，避开首页月卡"
     },
     "calendar_gift": {
-      "x": 340,
-      "y": 270,
-      "description": "calendar visible gift"
+      "x": 335,
+      "y": 285,
+      "description": "日历展开动画结束后的礼包中心"
     },
     "calendar_top": {
-      "x": 326,
-      "y": 115,
-      "description": "top calendar entry on home"
+      "x": 331,
+      "y": 116,
+      "description": "日历入口：小游戏与玩法入口两种布局的图标重叠区"
     },
     "character_synthesize": {
       "x": 254,
@@ -885,13 +885,13 @@
       "description": "return from training hall to base"
     },
     "training_hall_drag_end": {
-      "x": 252,
-      "y": 220,
+      "x": 425,
+      "y": 205,
       "description": "training hall list upper drag point"
     },
     "training_hall_drag_start": {
-      "x": 252,
-      "y": 700,
+      "x": 425,
+      "y": 845,
       "description": "training hall list lower drag point"
     },
     "training_hall_scroll_area": {

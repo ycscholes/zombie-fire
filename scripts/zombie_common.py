@@ -8,6 +8,7 @@ import json
 import math
 import os
 import random
+import subprocess
 import sys
 import tempfile
 import time
@@ -903,11 +904,13 @@ def perform_drag(
     target = _input_session.target if _input_session is not None else None
     if target is None:
         raise WindowStateError("后台拖动会话没有绑定目标 window ID")
+    if target.owner_connection_id <= 0:
+        raise WindowStateError("后台拖动缺少窗口连接 ID，拒绝投递")
     delivery_started_at = time.monotonic()
     try:
         payload = background_input.run(
-            "drag", target.pid, target.window_id, x1, y1, x2, y2,
-            target.bounds.x, target.bounds.y, target.bounds.width, target.bounds.height,
+            "drag-bound", target.pid, target.window_id, x1, y1, x2, y2,
+            target.bounds.x, target.bounds.y, target.bounds.width, target.bounds.height, target.owner_connection_id,
         )
     except background_input.NativeInputError as exc:
         reason = str(exc)

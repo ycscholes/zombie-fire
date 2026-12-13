@@ -1,8 +1,28 @@
 # TODO
 
-更新：2026-11-18。后台点击阶段已交付；用户选择保留旧版、使用独立候选，并已恢复完整后台拖动研究。完整目标尚未完成。
+更新于 2026-12-13。后台点击与历练大厅双向拖动已实测通过。原安装保留，独立候选位于 desktop/release/pen-drag-calibrated-20261213。
 
-## 当前入口：非键盘后台输入
+## 当前结果
+
+- [x] 12 月 13 日用校准候选包的 helper 在当前微信历练列表上拖。按下至释放期间，系统 HID 和前台 Codex 进程的只读事件流匹配到 11 条移动。16 次手势采样均为 Codex 前台，OCR 核验列表从顶部到底部。[并发移动](docs/evidence/background-input/2026-12-13-concurrent/trial5.json) · [静置回顶](docs/evidence/background-input/2026-12-13-concurrent/restore.json)
+- [x] 签名包内 [worker 目录](docs/evidence/background-input/2026-12-13-concurrent/catalog.json) 有 36 条命令，全部只提供 background 后端，另有 33 个每日任务。打包自测现逐条检查后端和 helper 能力。未运行整套每日任务。
+
+- [x] 当前微信游戏窗口 10654，Codex 保持前台。向宿主 PID 定向投递独立的数位板进入事件（24）、按下、12 段笔拖动、松开和独立离开事件（24）。之前仅设置 mouseMoved 子类型的版本在移动时提前触发返回。未使用注入、键盘或全局鼠标。
+- [x] 先完成列表单次位移验证，再把共用 perform_drag 接到 drag-bound。窗口连接、位置和可见性需匹配，失败不回退。每轮 28 个采样，前台不变，光标位移 0，全局左键均释放。[下拖](docs/evidence/background-input/2026-12-13-pen-proxlist/down.json) · [共用入口上拖](docs/evidence/background-input/2026-12-13-pen-proxlist/up.json) · [签名包内 helper 回到列表顶部](docs/evidence/background-input/2026-12-13-pen-proxlist/packaged.json)
+- [x] 历练大厅在右侧空白带拖动 480 点后仍差约 81 点到底。改用 (425,845) 到 (425,205)，并在自动滚动后识别底部固定区域的「元素试炼」，识别失败即停。实测共用 scroll_to_bottom 正常返回，28 次采样光标位移为 0。参见[完整滚动步骤](docs/evidence/background-input/2026-12-13-pen-proxlist/hall-final.json)。
+- [x] 玩法商店标签横拖 200 点，[右拖](docs/evidence/background-input/2026-12-13-pen-proxlist/shop-right.png)显示终末危机，[左拖](docs/evidence/background-input/2026-12-13-pen-proxlist/shop-left.png)显示军团玩法。对应左右两轮的采样光标位移为 0，未触发购买。
+- [ ] 另有带全局鼠标活动的试验，[首次横拖](docs/evidence/background-input/2026-12-13-pen-proxlist/shop-horizontal.json)和[恢复顶部](docs/evidence/background-input/2026-12-13-pen-proxlist/restore-top.json)画面变化正确，静置隔离验收失败。后者在游戏外 x≈828 处采到左键按下并松开，未追踪输入来源。已另行验证前台进程收到鼠标移动，完整实体点击及按住拖动尚无配对样本，其他列表与完整每日流程未验收。观察到列表有惯性，不能用轨迹长度推算最终卡片位置。滚轮路径未改动。
+- [ ] 独立包沿用 11 月 18 日候选桌面壳，更新了 worker 和 helper，未启动桌面壳或替换安装版。
+
+## 早期试验记录
+
+- [x] 12 月 13 日双进程只读监听。投递至宿主时，宿主 16 条的事件类型和子类型全部与发送端一致，内嵌窗匹配 0 条；移动阶段已经返回基地。直接投递内嵌窗时，内嵌 4 条全部匹配、宿主 0 条，返回箭头及四标题保持原位。监听仅匹配目标窗口字段，不能观察应用内转发、DOM 或最终触点。见[宿主](docs/evidence/background-input/2026-12-13-paired-taps/observed.txt)与[内嵌](docs/evidence/background-input/2026-12-13-paired-embedded/observed.txt)。
+
+- [x] 12 月 13 日在独立 Chrome 里使用当前微信的六个输入模块，模块哈希与 11 月画布对照一致。mouseMoved 的两组都没有 DOM pointermove。相同环境下数位板 leftMouseDragged 产生 16 次 touchmove、滚动 336 像素，普通左拖没有触摸移动。游戏内的同类数位板左拖此前提前触发返回，不能把浏览器结果外推到游戏。[移动](docs/evidence/background-input/2026-12-13-owned-move/trial/result.json) · [其他按钮拖动](docs/evidence/background-input/2026-12-13-owned-other-drag/trial2/result.json) · [左拖控制组](docs/evidence/background-input/2026-12-13-owned-left-control/trial/result.json)
+
+- [x] 12 月 13 日同窗口数位板对照。静止按住 2.28 秒期间 28 帧均在历练，松开后前台切换，未采用终态。去掉零位移帧后，leftMouseDragged 移动中 3 帧均已回基地。换成 mouseMoved 后移动和终点保持共 10 帧仍在历练，松开后返回基地。但同构造上拖列表 350 点，四标题位移全部为 0。该按钮筛选只能排除提前触发，无法证明游戏处理了移动。列表试验的光标端点不同，未证明并发隔离。[静止](docs/evidence/background-input/2026-12-13-pen-hold/trial/timeline.json) · [直接拖动](docs/evidence/background-input/2026-12-13-pen-direct/trial/timeline.json) · [移动对照](docs/evidence/background-input/2026-12-13-pen-move/trial/timeline.json) · [列表位移](docs/evidence/background-input/2026-12-13-pen-list/trial/motion.json)
+
+- [x] 12 月 13 日，微信宿主 10654 的 Command 数位板分阶段对照完成。以按下为零点，650 ms 发出原位 dragged，1300 ms 开始改变坐标，2280 ms 松手。原位事件前 7 帧为历练，原位事件后且开始改变坐标前 8 帧均为基地。Codex 前后处于前台，光标端点一致。内部触点状态未直接观测。后续候选应先验证移动阶段仍保持按住，再验收列表位移。[分阶段记录](docs/evidence/background-input/2026-12-13-pen-phases/run3/timeline.json) · [投递记录](docs/evidence/background-input/2026-12-13-pen-phases/run3/sender.json)
 
 - [x] 11 月 19 日核对实体与前台重建的 51 个事件，窗口内坐标逐点重合。当前微信底栏从空白拖到返回箭头仍在历练，从箭头拖到空白则回到基地。延长按住时间后，开始移动前仍在历练，移动中已回到基地；同位置单独按住 1.8 秒时，直到松手才返回。该结果说明移动阶段可提前触发与释放相同的按钮效果；内部触点状态尚未直接观测。自有 Chrome 用连续定向按下代替移动，19 次投递产生 0 次 touchmove，未送入游戏。详见[轨迹](docs/evidence/background-input/2026-11-19-path-comparison/paths.jpg)、[分阶段拖动](docs/evidence/background-input/2026-11-19-path-comparison/back-to-blank-phases-v3/frames.json)、[静止按住](docs/evidence/background-input/2026-11-19-path-comparison/hold-control/frames.json)及[独立浏览器对照](docs/evidence/background-input/2026-11-19-owned-down-stream/one/mouse-summary.json)。
 

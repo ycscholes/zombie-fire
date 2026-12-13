@@ -83,7 +83,7 @@ Composite commands accept these local task IDs:
 | Command | IDs | Entry page for the selected ID |
 | --- | --- | --- |
 | `patrol-full-from-home` | `claim`, `quick_patrol`, `ad_patrol` | Home for `claim`; patrol panel for the other two |
-| `legion-daily-rewards` | `daily_cut`, `foreign_rewards`, `shop`, `glory_battlefield`, `journey_gifts`, `beast_hunt` | Home for the first two, Legion page for the rest |
+| `legion-daily-rewards` | `daily_cut`, `foreign_rewards`, `shop`, `glory_battlefield`, `beast_hunt`, `journey_gifts` | Home for the first two, Legion page for the rest |
 | `journey-daily-rewards` | `resources`, `purifier` | Home |
 | `base-training-hall` | `cafeteria`, `global_rescue`, `global_expedition`, `deep_abyss`, `terminal_crisis`, `battlefield_contest`, `element_trial`, `play_shop` | Base page for `cafeteria`; training-hall list for the rest. Battlefield Contest and Element Trial auto-scroll to the bottom; `--skip-scroll` requires the list at bottom |
 | `shop-training-hall` | `resource_gold`, `special_pack_gold` | Home for `resource_gold`; special-pack shop page for `special_pack_gold` |
@@ -160,7 +160,7 @@ conversion with `dry-run`.
 ### 任务组合规则
 
 模块总任务优先调用已有子任务，不复制子任务的点击、领奖和等待循环。
-军团每日任务按“每日一刀 → 异域挑战领奖 → 商店 → 荣耀战场 → 征途礼物 → 兽巢围猎”组合。
+军团每日任务按“每日一刀 → 异域挑战领奖 → 商店 → 荣耀战场 → 兽巢围猎 → 征途礼物”组合。
 异域挑战领奖复用 `command_legion_sweep_batch`，首页广告巡逻复用
 `command_patrol_ads_batch`。组合调用传入已校准窗口，清空子任务的续跑参数，
 保留共享阶段进度，子任务失败向上抛出。
@@ -193,4 +193,4 @@ conversion with `dry-run`.
 
 ### 军团兽巢围猎
 
-`legion-beast-hunt` 从军团页进入兽巢围猎，挑战一次，复用深渊的退出流程，再返回军团。运行前确认剩余挑战次数。它在征途礼物后执行，是军团组合任务末项。可用 `daily-rewards --from-task legion.beast_hunt` 或 `legion-daily-rewards --from-task beast_hunt` 从军团页续跑。
+`legion-beast-hunt` 从军团页进入兽巢围猎，挑战一次，复用深渊的退出流程，再返回军团。运行前确认剩余挑战次数。它在荣耀战场后执行，返回军团页后再领取征途礼物。可用 `daily-rewards --from-task legion.beast_hunt` 或 `legion-daily-rewards --from-task beast_hunt` 从军团页续跑。

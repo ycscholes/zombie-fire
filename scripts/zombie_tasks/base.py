@@ -47,7 +47,7 @@ def scroll_to_bottom(
     start_action: str = "training_hall_drag_start",
     end_action: str = "training_hall_drag_end",
 ) -> None:
-    """Scroll a focused base-task list down with CoreGraphics."""
+    """后台拖动列表，历练大厅须核对底部标题后才允许继续。"""
     if getattr(args, "skip_scroll", False):
         return
     bounds = args.active_bounds
@@ -55,6 +55,15 @@ def scroll_to_bottom(
     x2, y2 = scale_point(ACTIONS[end_action], bounds)
     perform_drag(x1, y1, x2, y2, bounds)
     sleep_between(BUSINESS_WAITS["list_scroll"])
+    if (start_action, end_action) == ("training_hall_drag_start", "training_hall_drag_end"):
+        # 只移动一部分时也能看到元素试炼，必须限制到列表到底后的标题区域。
+        titles = read_screen_text(
+            bounds.x + round(65 * bounds.width / BASE_WIDTH),
+            bounds.y + round(686 * bounds.height / BASE_HEIGHT),
+            round(185 * bounds.width / BASE_WIDTH), round(69 * bounds.height / BASE_HEIGHT),
+        )
+        if not any("元素试炼" in title for title in titles):
+            raise WindowStateError("历练列表未确认到底，已停止后续挑战点击")
 
 
 def exit_challenge(args: argparse.Namespace, points: dict[str, tuple[int, int]], bounds: Bounds) -> None:
